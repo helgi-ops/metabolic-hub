@@ -8,6 +8,7 @@ const CATEGORY_LABELS: [raw: string, label: string][] = [
   ["Framan á læri nr. 2", "Framstig/Afturstig"],
   ["Mjaðmir", "Mjaðmaréttur"],
   ["Mjaðmir nr. 2", "Stiffur/Swing"],
+  ["Deadlift", "Deadlift"],
   ["Lárétt pressa", "Armbeygjur/Bekkpressa"],
   ["Lárétt tog", "Róður"],
   ["Lóðrétt pressa", "Axlapressa"],

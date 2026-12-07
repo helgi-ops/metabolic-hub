@@ -244,6 +244,8 @@ export default async function LogPage() {
       "Bekkpressa í tæki",
     ],
     "Lóðrétt pressa": ["Lateral raise", "Front raise"],
+    // Heavy barbell pulls — no videos yet, so their own pattern.
+    Deadlift: ["Barbell Deadlift", "Trap Bar Deadlift"],
     // Biceps/triceps aren't their own category in the video bank — add them as
     // dedicated patterns so members can log arm work directly.
     Biceps: [
