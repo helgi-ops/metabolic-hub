@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SlotEditor, type RawSlot } from "./slot-editor";
 import type { ParsedPreview } from "@/lib/programs/parse";
 import { CATEGORY_COLOR, CATEGORY_LABEL } from "@/lib/programs/ui";
+import { mb1Violations, mb1WarningText } from "@/lib/programs/mb1-check";
 
 export type DayView = {
   short: string; // "Mán"
@@ -44,6 +45,10 @@ export function WeekView({
   };
   const day = days[active];
   if (!day) return null;
+  // Builders only: flag MB2/MB3 movements in an MB1 week.
+  const mb1 = edit?.level === "MB1";
+  const bad = (d: DayView) => (mb1 ? mb1Violations(d.text) : []);
+  const dayBad = bad(day);
 
   const mix = Object.entries(
     days.reduce<Record<string, number>>((acc, d) => {
@@ -84,6 +89,9 @@ export function WeekView({
               />
             </span>
             <span className="truncate text-[13px] font-semibold">{d.name}</span>
+            {bad(d).length > 0 && (
+              <span className="text-[11px] font-medium text-red-300">⚠ Ekki MB1</span>
+            )}
           </button>
         ))}
       </nav>
@@ -158,6 +166,11 @@ export function WeekView({
               <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{day.parsed.intro}</p>
             )}
           </div>
+          {dayBad.length > 0 && !editing && (
+            <div className="rounded-lg border border-red-400/40 bg-red-400/10 px-3 py-2 text-sm text-red-300">
+              ⚠ {mb1WarningText(dayBad)}. Veldu „Breyta“ til að laga æfingarnar.
+            </div>
+          )}
           {editing && edit ? (
             <SlotEditor
               key={active}

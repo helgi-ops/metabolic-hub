@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORY_LABEL } from "@/lib/programs/ui";
+import { mb1Violations, mb1WarningText } from "@/lib/programs/mb1-check";
 import { getStructureOptions, updateWeekSlots, type StructureOption } from "./actions";
 
 export type RawSlot = {
@@ -106,6 +107,8 @@ export function SlotEditor({
     });
   }
 
+  const mb1Bad = level === "MB1" ? mb1Violations(text) : [];
+
   const changed =
     category !== orig.category || sourceId !== orig.structure_source_id || text !== currentText;
 
@@ -206,8 +209,13 @@ export function SlotEditor({
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={Math.max(8, text.split("\n").length + 1)}
-          className="w-full rounded-lg border border-border bg-background px-3 py-2.5 font-sans text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-accent"
+          className={`w-full rounded-lg border bg-background px-3 py-2.5 font-sans text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-accent ${
+            mb1Bad.length ? "border-red-400/60" : "border-border"
+          }`}
         />
+        {mb1Bad.length > 0 && (
+          <span className="mt-1.5 block text-sm text-red-300">⚠ {mb1WarningText(mb1Bad)}</span>
+        )}
       </label>
 
       <div className="flex flex-wrap items-center gap-3">

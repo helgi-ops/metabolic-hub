@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { generatePlanPdf } from "../weeks/[id]/actions";
 import { duplicateWeekMessage, existingWeekId } from "@/lib/programs/duplicate-week";
+import { mb1Violations, mb1WarningText } from "@/lib/programs/mb1-check";
 
 type Structure = {
   id: string;
@@ -450,6 +451,12 @@ export function BuilderClient({
     cycleLabel ? ` · Lota ${cycleLabel.replace("Vika ", "")}` : ""
   }`;
 
+  // MB2/MB3-only movements in an MB1 week (per slot, from the shown text).
+  const mb1Bad = slots.map((s, i) =>
+    level === "MB1" && s.structureId ? mb1Violations(previews[i]) : [],
+  );
+  const mb1BadCount = mb1Bad.filter((b) => b.length > 0).length;
+
   const warnings = slots.filter((s, i) => {
     const st = s.structureId ? byId.get(s.structureId) : null;
     if (!st) return false;
@@ -494,6 +501,13 @@ export function BuilderClient({
       setError("Veldu að minnsta kosti einn tíma áður en þú vistar.");
       return;
     }
+    if (
+      mb1BadCount > 0 &&
+      !confirm(
+        `${mb1BadCount} ${mb1BadCount === 1 ? "tími er" : "tímar eru"} með æfingar sem eiga ekki heima í MB1 (t.d. ${mb1Bad.find((b) => b.length)!.join(", ")}). Vista samt?`,
+      )
+    )
+      return;
     setSaving(publish ? "publish" : "draft");
     const supabase = createClient();
     const programs_json = slots
@@ -738,6 +752,11 @@ export function BuilderClient({
                             {text}
                           </div>
                         )}
+                        {mb1Bad[i].length > 0 && (
+                          <div className="text-xs font-medium text-red-300">
+                            ⚠ {mb1WarningText(mb1Bad[i])}
+                          </div>
+                        )}
                         {warn && (
                           <div className="text-xs text-red-300">
                             {use!.tone === "week"
@@ -934,6 +953,11 @@ export function BuilderClient({
           </div>
           <span className="text-sm">{filledCount}/{slots.length} tímar</span>
           <span className="hidden text-sm text-muted-foreground md:inline">{categoryMix}</span>
+          {mb1BadCount > 0 && (
+            <span className="text-sm font-medium text-red-300">
+              ⚠ {mb1BadCount} {mb1BadCount === 1 ? "tími" : "tímar"} með æfingar utan MB1
+            </span>
+          )}
           {warnings > 0 && (
             <span className="text-sm text-red-300">
               {warnings} {warnings === 1 ? "endurtekning" : "endurtekningar"}
