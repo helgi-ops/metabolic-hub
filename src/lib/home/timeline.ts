@@ -1,35 +1,8 @@
-// Ferðaæfing: tímalína fyrir innbyggða interval-teljarann. Hreint fall, aðeins
-// tegundir fluttar inn (keyrir beint í Node-prófum).
-//
-// Tvær leiðir (notandinn velur):
-//  - "reps":  hver blokk er einn tímarammi (8 mín Wave, 10 mín Base Burn) og
-//             reps eins og í æfingunni; teljarinn telur niður rammann og hvíldina.
-//  - "timed": hver æfing er gerð í ákveðinn tíma með stuttri hvíld, í hring,
-//             innan sama tímaramma, svo heildartíminn breytist ekki.*
-// Endurance er alltaf á tíma (30/45/60 sek).
-// * Sjálfgefið 30 sek vinna / 10 sek hvíld (Helgi getur breytt TIMED_*).
+// Ferðaæfing: tímalína fyrir innbyggða interval-teljarann, byggð beint á
+// uppsetningu æfingarinnar (Wave, Base, On The Min, Density, Duplus, Timed,
+// Endurance). Hreint fall, aðeins tegundir fluttar inn (keyrir beint í Node).
 
 import type { GeneratedWorkout, WorkoutBlock, WorkoutExercise } from "./types";
-
-export type SetMode = "reps" | "timed";
-
-/** Tímasett sett: 30 sek vinna / 10 sek hvíld á stöð.* */
-export const TIMED_WORK_SEC = 30;
-export const TIMED_REST_SEC = 10;
-
-/**
- * Fjöldi hringja svo tímaramminn haldist: Wave 3 stöðvar → 4 hringir (8 mín),
- * Base Burn 5 stöðvar (grunnur + 4) → 3 hringir (10 mín).
- */
-export function timedRounds(b: WorkoutBlock): number {
-  const n = stationCount(b);
-  if (n === 0) return 0;
-  return Math.max(1, Math.round((b.minutes * 60) / (n * (TIMED_WORK_SEC + TIMED_REST_SEC))));
-}
-
-function stationCount(b: WorkoutBlock): number {
-  return b.exercises.length + (b.base ? 1 : 0);
-}
 
 export type SegmentKind = "warmup" | "work" | "rest" | "block_rest" | "cap";
 
@@ -38,16 +11,15 @@ export type Segment = {
   seconds: number;
   /** Stór texti: heiti æfingar, tækis eða „Hvíld“. */
   title: string;
-  /** Smærri texti, t.d. reps, markmið eða „á hvora hlið“. */
+  /** Smærri texti, t.d. reps eða markmið. */
   detail?: string;
-  /** Í „cap“: allar æfingar rammans með reps. */
+  /** Allar æfingar í tímaramma / mínútu, með reps. */
   list?: string[];
   blockTitle?: string;
   round?: number;
   rounds?: number;
   /** Næsta vinnulota (sýnd í hvíld). */
   next?: string;
-  videoId?: string | null;
 };
 
 const MACHINE_IS: Record<string, string> = {
@@ -58,61 +30,122 @@ const MACHINE_IS: Record<string, string> = {
   treadmill: "Hlaupabretti",
 };
 
-function sideNote(e: WorkoutExercise, mode: SetMode): string | undefined {
-  if (!e.perSide) return undefined;
-  return mode === "timed" ? `${TIMED_WORK_SEC / 2} sek á hvora hlið` : "á hvora hlið";
+function line(e: WorkoutExercise): string {
+  return `${e.name}: ${e.reps}${e.perSide ? " á hvora hlið" : ""}`;
 }
 
-/** Stöðvar blokkar í röð (Base Burn: grunnurinn fyrst). */
-function stations(b: WorkoutBlock, mode: SetMode): { title: string; detail?: string; e?: WorkoutExercise }[] {
-  const out: { title: string; detail?: string; e?: WorkoutExercise }[] = [];
-  if (b.base?.kind === "machine")
-    out.push({
-      title: MACHINE_IS[b.base.machine] ?? b.base.machine,
-      detail: mode === "timed" ? "Hratt tempó" : b.base.target,
-    });
-  if (b.base?.kind === "exercise") out.push({ title: b.base.exercise.name, e: b.base.exercise });
-  for (const e of b.exercises) out.push({ title: e.name, e });
+/** Línur tímaramma: grunnurinn fyrst (Base), svo æfingarnar. */
+function blockLines(b: WorkoutBlock): string[] {
+  const out: string[] = [];
+  if (b.base?.kind === "machine") out.push(`Grunnur: ${MACHINE_IS[b.base.machine] ?? b.base.machine} ${b.base.target}`);
+  if (b.base?.kind === "exercise") out.push(`Grunnur: ${b.base.exercise.name} ${b.base.target}`);
+  for (const e of b.exercises) out.push(line(e));
   return out;
 }
 
-export function buildTimeline(w: GeneratedWorkout, mode: SetMode): Segment[] {
-  const segs: Segment[] = [];
-  segs.push({
-    kind: "warmup",
-    seconds: w.warmupMin * 60,
-    title: "Upphitun",
-    list: w.warmup,
-  });
+/** On The Min: stöðvarnar sem heiti og línur. */
+export function emomStations(b: WorkoutBlock): { title: string; list: string[]; exercises: WorkoutExercise[] }[] {
+  const out: { title: string; list: string[]; exercises: WorkoutExercise[] }[] = [];
+  let i = 0;
+  for (const st of b.stations ?? []) {
+    if (st.machine) {
+      const name = MACHINE_IS[st.machine] ?? st.machine;
+      out.push({ title: name, list: [`${name}: ${st.target ?? ""}`.trim()], exercises: [] });
+    } else {
+      const ex = b.exercises.slice(i, i + st.count);
+      i += st.count;
+      out.push({ title: ex.map((e) => e.name).join(" + "), list: ex.map(line), exercises: ex });
+    }
+  }
+  return out;
+}
+
+function firstTitle(b: WorkoutBlock | undefined): string | undefined {
+  if (!b) return undefined;
+  if (b.kind === "emom") return emomStations(b)[0]?.title;
+  if (b.kind === "endurance") return b.machines?.[0] ? MACHINE_IS[b.machines[0]] : b.exercises[0]?.name;
+  if (b.kind === "timed") return b.exercises[0]?.name;
+  return b.title;
+}
+
+export function buildTimeline(w: GeneratedWorkout): Segment[] {
+  const segs: Segment[] = [
+    { kind: "warmup", seconds: w.warmupMin * 60, title: "Upphitun", list: w.warmup, next: firstTitle(w.blocks[0]) },
+  ];
 
   w.blocks.forEach((b, bi) => {
-    if (b.kind === "endurance") {
-      const rounds = b.rounds ?? 1;
-      const intervals = b.intervals ?? [];
-      for (let r = 0; r < rounds; r++) {
-        intervals.forEach((iv, i) => {
-          const machine = b.machines?.[r];
-          const e = b.exercises[i % Math.max(1, b.exercises.length)];
-          const title = machine ? MACHINE_IS[machine] ?? machine : e?.name ?? "Vinna";
-          const nextIv = intervals[i + 1];
-          const nextTitle = nextIv
-            ? machine
-              ? title
-              : b.exercises[(i + 1) % Math.max(1, b.exercises.length)]?.name
-            : r + 1 < rounds
-              ? b.machines?.[r + 1]
-                ? MACHINE_IS[b.machines[r + 1]]
-                : b.exercises[0]?.name
-              : undefined;
+    switch (b.kind) {
+      case "endurance": {
+        const rounds = b.rounds ?? 1;
+        const intervals = b.intervals ?? [];
+        const n = Math.max(1, b.exercises.length);
+        for (let r = 0; r < rounds; r++) {
+          intervals.forEach((iv, i) => {
+            const machine = b.machines?.[r];
+            const title = machine ? MACHINE_IS[machine] ?? machine : b.exercises[i % n]?.name ?? "Vinna";
+            const nextMachine = i + 1 < intervals.length ? machine : b.machines?.[r + 1];
+            const next =
+              i + 1 < intervals.length || r + 1 < rounds
+                ? nextMachine
+                  ? MACHINE_IS[nextMachine]
+                  : b.exercises[(i + 1) % n]?.name
+                : undefined;
+            segs.push({ kind: "work", seconds: iv.workSec, title, detail: iv.target, blockTitle: b.title, round: r + 1, rounds });
+            segs.push({ kind: "rest", seconds: iv.restSec, title: "Hvíld", blockTitle: b.title, round: r + 1, rounds, next });
+          });
+        }
+        break;
+      }
+      case "emom": {
+        const rounds = b.rounds ?? 1;
+        const st = emomStations(b);
+        for (let r = 0; r < rounds; r++) {
+          st.forEach((s, i) => {
+            const nxt = st[i + 1] ?? (r + 1 < rounds ? st[0] : undefined);
+            segs.push({
+              kind: "cap",
+              seconds: 60,
+              title: s.title,
+              detail: "Kláraðu settið; afgangur mínútunnar er hvíld",
+              list: s.list,
+              blockTitle: `Mínúta ${r * st.length + i + 1}`,
+              round: r + 1,
+              rounds,
+              next: nxt?.title,
+            });
+          });
+        }
+        break;
+      }
+      case "density": {
+        const rounds = b.rounds ?? 1;
+        for (let r = 0; r < rounds; r++) {
           segs.push({
-            kind: "work",
-            seconds: iv.workSec,
-            title,
-            detail: iv.target,
+            kind: "cap",
+            seconds: b.capSec ?? 120,
+            title: b.title,
+            detail: "Kláraðu hringinn; afgangurinn er hvíld",
+            list: blockLines(b),
             blockTitle: b.title,
             round: r + 1,
             rounds,
-            videoId: machine ? null : e?.videoId ?? null,
+          });
+        }
+        break;
+      }
+      case "timed": {
+        const sets = b.rounds ?? 4;
+        const iv = b.intervals?.[0] ?? { workSec: 20, restSec: 10, target: "" };
+        const e = b.exercises[0];
+        for (let r = 0; r < sets; r++) {
+          segs.push({
+            kind: "work",
+            seconds: iv.workSec,
+            title: e?.name ?? b.title,
+            detail: iv.target || undefined,
+            blockTitle: b.title,
+            round: r + 1,
+            rounds: sets,
           });
           segs.push({
             kind: "rest",
@@ -120,62 +153,31 @@ export function buildTimeline(w: GeneratedWorkout, mode: SetMode): Segment[] {
             title: "Hvíld",
             blockTitle: b.title,
             round: r + 1,
-            rounds,
-            next: nextTitle,
+            rounds: sets,
+            next: r + 1 < sets ? e?.name : firstTitle(w.blocks[bi + 1]),
           });
-        });
+        }
+        break;
       }
-    } else if (mode === "timed") {
-      const plan = { workSec: TIMED_WORK_SEC, restSec: TIMED_REST_SEC, rounds: timedRounds(b) };
-      const st = stations(b, mode);
-      for (let r = 0; r < plan.rounds; r++) {
-        st.forEach((s, i) => {
-          const next = st[i + 1] ?? (r + 1 < plan.rounds ? st[0] : undefined);
-          segs.push({
-            kind: "work",
-            seconds: plan.workSec,
-            title: s.title,
-            detail: s.e ? sideNote(s.e, mode) : s.detail,
-            blockTitle: b.title,
-            round: r + 1,
-            rounds: plan.rounds,
-            videoId: s.e?.videoId ?? null,
-          });
-          segs.push({
-            kind: "rest",
-            seconds: plan.restSec,
-            title: "Hvíld",
-            blockTitle: b.title,
-            round: r + 1,
-            rounds: plan.rounds,
-            next: next?.title,
-          });
+      default:
+        // Wave, Base, Duplus: einn tímarammi með öllum æfingunum.
+        segs.push({
+          kind: "cap",
+          seconds: b.minutes * 60,
+          title: b.title,
+          detail: b.info,
+          list: blockLines(b),
+          blockTitle: b.title,
         });
-      }
-    } else {
-      const st = stations(b, mode);
-      segs.push({
-        kind: "cap",
-        seconds: b.minutes * 60,
-        title: b.title,
-        detail: `${b.minutes} mín tímarammi`,
-        blockTitle: b.title,
-        list: st.map((s) =>
-          s.e
-            ? `${s.e.name}: ${s.e.reps}${s.e.perSide ? " á hvora hlið" : ""}`
-            : `${s.title}${s.detail ? `: ${s.detail}` : ""}`,
-        ),
-      });
     }
 
     if (b.restAfterSec > 0) {
-      const nb = w.blocks[bi + 1];
       segs.push({
         kind: "block_rest",
         seconds: b.restAfterSec,
         title: "Hvíld",
-        detail: `${b.restAfterSec / 60} mín á milli blokka`,
-        next: nb?.title,
+        detail: `${b.restAfterSec >= 60 ? `${b.restAfterSec / 60} mín` : `${b.restAfterSec} sek`} á milli`,
+        next: firstTitle(w.blocks[bi + 1]),
       });
     }
   });
@@ -184,10 +186,4 @@ export function buildTimeline(w: GeneratedWorkout, mode: SetMode): Segment[] {
 
 export function totalSeconds(segs: readonly Segment[]): number {
   return segs.reduce((n, s) => n + s.seconds, 0);
-}
-
-/** Texti fyrir æfingalistann í tímasettri leið. */
-export function timedLabel(b: WorkoutBlock): string | null {
-  if (b.kind === "endurance") return null;
-  return `${timedRounds(b)} hringir · ${TIMED_WORK_SEC} sek vinna / ${TIMED_REST_SEC} sek hvíld`;
 }

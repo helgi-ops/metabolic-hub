@@ -36,7 +36,22 @@ export type DetectedItem = {
 };
 
 export type Level = "MB1" | "MB2" | "MB3";
-export type Format = "wave" | "base_burn" | "endurance";
+/**
+ * Uppsetningar Metabolic (supabase/data/structures.json), aðlagaðar að ferðaæfingu.
+ * Sjá docs/heimaaefing-lysing.md, kafla 8.
+ */
+export type Format =
+  | "wave"
+  | "base_burn"
+  | "base_strength"
+  | "on_the_min"
+  | "density"
+  | "duplus"
+  | "timed"
+  | "endurance";
+
+/** „Endurtekningar“ = tímarammar með reps; „Á tíma“ = klukkan stýrir hverju setti. */
+export type Style = "mix" | "reps" | "timed";
 export type Minutes = 15 | 25 | 35;
 export type RestArea = "legs" | "upper";
 
@@ -79,6 +94,10 @@ export type GenerateInput = {
   minutes: Minutes;
   /** Valfrjálst. Annars velur `chooseFormat`. Ógilt val fyrir tímann víkur líka fyrir `chooseFormat`. */
   format?: Format;
+  /** Óskir notandans um tegund uppsetninga; „mix“ ef ekkert. */
+  style?: Style;
+  /** Tegundir síðustu æfinga; forðast ef annað er í boði. */
+  avoidFormats?: Format[];
   quiet: boolean;
   rest?: RestArea | null;
   exercises: HomeExercise[];
@@ -100,6 +119,8 @@ export type WorkoutExercise = {
   videoId: string | null;
   /** Búnaðarkosturinn sem passaði. */
   uses: EquipmentOption;
+  /** Myndbandið sýnir annan búnað en notaður er (t.d. ketilbjöllu í stað handlóðs). */
+  videoNote?: string;
 };
 
 export type CardioBase =
@@ -107,7 +128,7 @@ export type CardioBase =
   | { kind: "exercise"; exercise: WorkoutExercise; target: string };
 
 export type WorkoutBlock = {
-  kind: "triset" | "base_burn" | "endurance";
+  kind: "triset" | "base_burn" | "endurance" | "emom" | "density" | "duplus" | "timed";
   title: string;
   /** Tímarammi blokkar í mínútum. */
   minutes: number;
@@ -116,7 +137,16 @@ export type WorkoutBlock = {
   /** Base Burn: cardio-grunnur í upphafi hvers hrings. */
   base?: CardioBase;
   exercises: WorkoutExercise[];
-  /** Endurance: hringir og bil (vinna/hvíld í sek). */
+  /** Stutt lýsing á framkvæmd, eins og á æfingablöðum Metabolic. */
+  info?: string;
+  /**
+   * On The Min: stöðvarnar í röð, ein á hverri mínútu. `count` æfingar úr
+   * `exercises` (í röð), eða þoltæki með markmiði (count 0).
+   */
+  stations?: { machine?: CardioMachine; target?: string; count: number }[];
+  /** Density: tímarammi hvers hrings í sek. */
+  capSec?: number;
+  /** Endurance/Density/On The Min/Timed: hringir (sett). Endurance/Timed: bil (vinna/hvíld í sek). */
   rounds?: number;
   intervals?: { workSec: number; restSec: number; target: string }[];
   /** Endurance með tæki: hvaða tæki í hverjum hring. */
@@ -124,8 +154,12 @@ export type WorkoutBlock = {
 };
 
 export type GeneratedWorkout = {
-  version: 1;
+  version: 1 | 2;
   format: Format;
+  /** v2: heiti uppsetningar, t.d. „On The Min Strength“. */
+  name?: string;
+  /** v2: ein lína um hvernig uppsetningin virkar. */
+  description?: string;
   level: Level;
   minutes: Minutes;
   quiet: boolean;

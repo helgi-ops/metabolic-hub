@@ -19,6 +19,7 @@ import type {
   Minutes,
   RestArea,
   Role,
+  Style,
   WorkoutBlock,
   WorkoutExercise,
 } from "./types";
@@ -68,11 +69,58 @@ const NEUTRAL_KEYS: readonly EquipmentKey[] = ["chair"];
 
 export const PULL_NOTICE = "Enginn búnaður fyrir tog, svo bakið fær minna í dag.";
 
-/** Tímar hverrar tegundar (aðalhluti, án upphitunar). Kafli 8. */
+/**
+ * Stærð hverrar uppsetningar eftir tíma (aðalhluti, án upphitunar). Kafli 8.
+ * Vantar tíma = uppsetningin er ekki í boði fyrir þann tíma.
+ */
 const PLAN: Record<Format, Partial<Record<Minutes, number>>> = {
-  wave: { 25: 2, 35: 3 }, // þrísett
-  base_burn: { 15: 1, 25: 2 }, // blokkir
-  endurance: { 25: 4, 35: 6 }, // hringir
+  wave: { 25: 2, 35: 3 }, // þrísett á 8 mín
+  base_burn: { 15: 1, 25: 2 }, // tímarammar á 10 mín
+  base_strength: { 15: 1, 25: 2 }, // tímarammar á 10 mín
+  on_the_min: { 15: 4, 25: 6, 35: 7 }, // hringir; 3 mínútur á hring (4 í 35 mín)
+  density: { 15: 6, 25: 10, 35: 14 }, // hringir á 2 mín (35: tveir hringir × 7)
+  duplus: { 25: 2, 35: 3 }, // supersett á 8 mín
+  timed: { 15: 4, 25: 6, 35: 8 }, // æfingar á 20/10 × 4
+  endurance: { 25: 4, 35: 6 }, // hringir á 4,5 mín
+};
+
+/** Hvaða ósk („Endurtekningar“ / „Á tíma“) hver uppsetning uppfyllir. */
+const STYLE_OF: Record<Format, Exclude<Style, "mix">> = {
+  wave: "reps",
+  base_burn: "reps",
+  base_strength: "reps",
+  density: "reps",
+  duplus: "reps",
+  on_the_min: "timed",
+  timed: "timed",
+  endurance: "timed",
+};
+
+export const FORMAT_NAME: Record<Format, string> = {
+  wave: "Wave Power/Strength",
+  base_burn: "Base Burn",
+  base_strength: "Base Strength",
+  on_the_min: "On The Min",
+  density: "Density",
+  duplus: "Duplus Strength",
+  timed: "Timed Rest-Pause Strength",
+  endurance: "Endurance",
+};
+
+const FORMAT_DESCRIPTION: Record<Format, string> = {
+  wave: "Power fyrst, svo strength. 5-4-3 reps og þyngdin hækkar innan tímarammans.",
+  base_burn:
+    "Grunnurinn í byrjun hvers hrings, svo 15 reps af hverri æfingu. Eins margir hringir og þú nærð innan tímarammans.",
+  base_strength:
+    "Þungur grunnur 3–5 reps, svo 15 reps af hverri æfingu. Eins margir hringir og þú nærð innan tímarammans.",
+  on_the_min: "Nýtt sett byrjar á hverri mínútu. Það sem eftir er af mínútunni er hvíld.",
+  density:
+    "Kláraðu hringinn innan 2 mín; afgangurinn er hvíld. Undir 45–50 sek: bættu 2–3 reps við. Yfir 75–90 sek: fækkaðu um 2–3.",
+  duplus:
+    "Supersett með tvöföldun: 3, 6, 12 og 24 reps af hvorri æfingu. Komstu eins langt og þú getur innan 8 mín.",
+  timed:
+    "Vinna í 20 sek og hvíla í 10 sek × 4. Eins margar endurtekningar og þú getur. 90 sek hvíld á milli æfinga.",
+  endurance: "Vinna og hvíld jafnlangt: 30, 45 og 60 sek.",
 };
 
 const ENDURANCE_INTERVALS = [30, 45, 60] as const;
@@ -125,6 +173,7 @@ const REST_SWAP: Record<RestArea, Partial<Record<Role, Role>>> = {
 
 const POWER_ROLES: ReadonlySet<Role> = new Set<Role>(["power_lower", "power_upper"]);
 const PULL_ROLES: ReadonlySet<Role> = new Set<Role>(["pull_h", "pull_v"]);
+const STRENGTH_ROLES: ReadonlySet<Role> = new Set<Role>(["squat", "lunge", "hinge", "push_h", "push_v", "pull_h", "pull_v"]);
 
 // ------------------------------------------------------------------ slembitölur
 
@@ -202,37 +251,66 @@ export function formatsFor(minutes: Minutes): Format[] {
   return (Object.keys(PLAN) as Format[]).filter((f) => PLAN[f][minutes] != null);
 }
 
-/** Sjálfvirkt val á tegund (kafli 8).* */
-export function chooseFormat(equipment: readonly EquipmentItem[], minutes: Minutes): Format {
-  if (minutes === 15) return "base_burn";
+/**
+ * Uppsetningar sem passa búnaði, tíma og ósk notandans (kafli 8).*
+ * Lóð: allt nema Endurance. Bara þoltæki: Endurance, Base Burn, On The Min.
+ * Annars (líkamsþyngd, teygja, stóll …): allt nema Wave og Base Strength.
+ */
+export function eligibleFormats(
+  equipment: readonly EquipmentItem[],
+  minutes: Minutes,
+  style: Style = "mix",
+): Format[] {
   const counts = equipmentCounts(equipment);
-  if (hasLoad(counts)) return "wave";
   const keys = (Object.keys(counts) as EquipmentKey[]).filter((k) => !NEUTRAL_KEYS.includes(k));
-  if (keys.length > 0 && keys.every((k) => (CARDIO_MACHINES as readonly string[]).includes(k))) {
-    return "endurance";
-  }
-  return minutes === 35 ? "endurance" : "base_burn";
+  const cardioOnly =
+    keys.length > 0 && keys.every((k) => (CARDIO_MACHINES as readonly string[]).includes(k));
+  const pool: Format[] = cardioOnly
+    ? ["endurance", "base_burn", "on_the_min"]
+    : hasLoad(counts)
+      ? ["wave", "base_strength", "on_the_min", "density", "duplus", "timed", "base_burn"]
+      : ["base_burn", "on_the_min", "density", "duplus", "timed", "endurance"];
+  const fits = pool.filter((f) => PLAN[f][minutes] != null);
+  const styled = style === "mix" ? fits : fits.filter((f) => STYLE_OF[f] === style);
+  return styled.length > 0 ? styled : fits;
 }
 
 /**
- * „Fá aðra æfingu“: önnur tegund en sú sem var, ef hægt er.
- * Wave kemur aðeins til greina ef til eru lóð (5-4-3 án þyngdar gefur lítið).
+ * Sjálfvirkt val: slembið (eftir seed) úr þeim sem passa, og helst ekki sama
+ * uppsetning og í síðustu æfingum.
  */
+export function chooseFormat(
+  equipment: readonly EquipmentItem[],
+  minutes: Minutes,
+  style: Style = "mix",
+  avoid: readonly Format[] = [],
+  seed = "",
+): Format {
+  const all = eligibleFormats(equipment, minutes, style);
+  const fresh = all.filter((f) => !avoid.includes(f));
+  return pick(makeRng(`${seed}|format`), fresh.length > 0 ? fresh : all);
+}
+
+/** „Fá aðra æfingu“: önnur uppsetning en sú sem var, ef hægt er. */
 export function nextFormat(
   current: Format,
   equipment: readonly EquipmentItem[],
   minutes: Minutes,
+  style: Style = "mix",
+  seed = "",
 ): Format {
-  const counts = equipmentCounts(equipment);
-  const auto = chooseFormat(equipment, minutes);
-  const order = [auto, ...formatsFor(minutes).filter((f) => f !== auto)];
-  const options = order.filter((f) => f !== current && (f !== "wave" || hasLoad(counts)));
-  return options[0] ?? current;
+  const options = eligibleFormats(equipment, minutes, style).filter((f) => f !== current);
+  return options.length > 0 ? pick(makeRng(`${seed}|next`), options) : current;
 }
 
-/** „Lóðin eru of létt“ í Wave: Base Burn, eða Endurance í 35 mín.* */
-export function lightWeightsFormat(minutes: Minutes): Format {
-  return minutes === 35 ? "endurance" : "base_burn";
+/** „Lóðin eru of létt“: uppsetning með fleiri reps (Density), eða Timed ef óskað er „Á tíma“.* */
+export function lightWeightsFormat(_minutes: Minutes, style: Style = "mix"): Format {
+  return style === "timed" ? "timed" : "density";
+}
+
+/** Á „Lóðin eru of létt“ við? Aðeins í uppsetningum með fáum, þungum reps. */
+export function isHeavyFormat(format: Format): boolean {
+  return format === "wave" || format === "on_the_min" || format === "base_strength";
 }
 
 function warmupMinutes(minutes: Minutes): number {
@@ -267,7 +345,7 @@ class Picker {
   private readonly pools: Pools;
   private readonly counts: EquipmentCounts;
   private readonly rest: RestArea | null;
-  private readonly rng: () => number;
+  readonly rng: () => number;
   private readonly recent: Set<string>;
 
   constructor(
@@ -306,8 +384,18 @@ class Picker {
     for (const role of chain) {
       const candidates = (this.pools.get(role) ?? []).filter((e) => !this.used.has(e.id));
       if (candidates.length === 0) continue;
-      const fresh = candidates.filter((e) => !this.recent.has(e.id));
-      const ex = pick(this.rng, fresh.length > 0 ? fresh : candidates);
+      // Helst æfing sem er gerð fyrir búnaðinn (fyrsti kostur passar), svo
+      // handlóð gefi handlóðaæfingar en ekki ketilbjölluæfingar „með handlóði“.
+      const native = candidates.filter((e) => fits(e.equipment_options[0] ?? {}, this.counts));
+      // Í styrktarhlutverkum með lóð: helst æfing sem notar búnaðinn (floor
+      // press frekar en armbeygjur), eins og á æfingablöðum Metabolic.
+      const loaded =
+        STRENGTH_ROLES.has(role) && hasLoad(this.counts)
+          ? native.filter((e) => Object.keys(e.equipment_options[0] ?? {}).length > 0)
+          : [];
+      const fresh = (list: HomeExercise[]) => list.filter((e) => !this.recent.has(e.id));
+      const tiers = [fresh(loaded), loaded, fresh(native), native, fresh(candidates), candidates];
+      const ex = pick(this.rng, tiers.find((t) => t.length > 0) as HomeExercise[]);
       this.used.add(ex.id);
       if (PULL_ROLES.has(target) && !PULL_ROLES.has(role)) this.pullFallback = true;
       return toWorkoutExercise(ex, requested, reps, matchingOption(ex, this.counts) ?? {});
@@ -316,15 +404,43 @@ class Picker {
   }
 }
 
+function fits(opt: EquipmentOption, counts: EquipmentCounts): boolean {
+  return (Object.entries(opt) as [EquipmentKey, number][]).every(([k, n]) => (counts[k] ?? 0) >= n);
+}
+
+/**
+ * Nafn eftir búnaðinum sem er notaður: „Kettlebell Swing“ með handlóði verður
+ * „DB Swing“ (og öfugt), með athugasemd um að myndbandið sýni hinn búnaðinn.
+ */
+export function displayName(name: string, uses: EquipmentOption): { name: string; videoNote?: string } {
+  const kb = (uses.kettlebell ?? 0) > 0;
+  const db = (uses.dumbbell ?? 0) > 0;
+  if (db && !kb && /\b(kettlebells?|kbs?)\b/i.test(name)) {
+    return {
+      name: name.replace(/\bkettlebells?\b/gi, "DB").replace(/\bkbs?\b/gi, "DB"),
+      videoNote: "Myndbandið sýnir ketilbjöllu. Gerðu eins með handlóði.",
+    };
+  }
+  if (kb && !db && /\b(dumbbells?|dbs?)\b/i.test(name)) {
+    return {
+      name: name.replace(/\bdumbbells?\b/gi, "KB").replace(/\bdbs?\b/gi, "KB"),
+      videoNote: "Myndbandið sýnir handlóð. Gerðu eins með ketilbjöllu.",
+    };
+  }
+  return { name };
+}
+
 function toWorkoutExercise(
   ex: HomeExercise,
   requestedRole: Role,
   reps: string,
   uses: EquipmentOption,
 ): WorkoutExercise {
+  const shown = displayName(ex.name, uses);
   return {
+    ...(shown.videoNote ? { videoNote: shown.videoNote } : {}),
     exerciseId: ex.id,
-    name: ex.name,
+    name: shown.name,
     role: ex.role,
     requestedRole,
     reps,
@@ -382,26 +498,47 @@ function buildWave(picker: Picker, rng: () => number, trisets: number): WorkoutB
   return layout.map((roles, i) => ({
     kind: "triset" as const,
     title: `Þrísett ${i + 1}`,
+    info: "8 mín tímarammi · 5-4-3 reps",
     minutes: 8,
     restAfterSec: i < layout.length - 1 ? 120 : 0,
     exercises: fillBlock(picker, roles, reps),
   }));
 }
 
-function buildBaseBurn(
+const OTM_KCAL: Record<Level, string> = {
+  MB1: "5–7 kcal",
+  MB2: "6–8 kcal",
+  MB3: "10–12 kcal",
+};
+
+function restAfter(i: number, n: number, sec: number): number {
+  return i < n - 1 ? sec : 0;
+}
+
+/** Base Burn (cardio-grunnur) og Base Strength (þungur grunnur 3–5 reps). */
+function buildBase(
   picker: Picker,
   counts: EquipmentCounts,
   level: Level,
   blocks: number,
+  strength: boolean,
 ): WorkoutBlock[] {
-  const layout: Role[][] = [
-    ["hinge", "push_h", "squat", "core"],
-    ["pull_h", "lunge", "hinge", "core"],
-  ].slice(0, blocks) as Role[][];
+  const layout: { base: Role; roles: Role[] }[] = strength
+    ? [
+        { base: "squat", roles: ["hinge", "push_v", "lunge", "core"] },
+        { base: "push_h", roles: ["pull_h", "hinge", "pull_v", "core"] },
+      ]
+    : [
+        { base: "cardio", roles: ["hinge", "push_h", "squat", "core"] },
+        { base: "cardio", roles: ["pull_h", "lunge", "hinge", "core"] },
+      ];
   const machine = availableMachines(counts)[0];
-  return layout.map((roles, i) => {
+  return layout.slice(0, blocks).map((l, i) => {
     let base: CardioBase | undefined;
-    if (machine) {
+    if (strength) {
+      const ex = picker.pick(l.base, new Set(), "3–5");
+      if (ex) base = { kind: "exercise", exercise: ex, target: "3–5 reps, þungt" };
+    } else if (machine) {
       base = { kind: "machine", machine, target: BASE_BURN_KCAL[level] };
     } else {
       const ex = picker.pick("cardio", new Set(), "30–40 sek");
@@ -409,13 +546,178 @@ function buildBaseBurn(
     }
     return {
       kind: "base_burn" as const,
-      title: `Blokk ${i + 1}`,
+      title: `Tímarammi ${i + 1}`,
+      info: strength ? "10 mín tímarammi · grunnur 3–5 reps, svo 15 reps" : "10 mín tímarammi · grunnur, svo 15 reps",
       minutes: 10,
-      restAfterSec: i < layout.length - 1 ? 120 : 0,
+      restAfterSec: restAfter(i, blocks, 120),
       base,
-      exercises: fillBlock(picker, roles, "15"),
+      exercises: fillBlock(picker, l.roles, "15"),
     };
   });
+}
+
+type Station = { machine?: CardioMachine; target?: string; count: number };
+
+/** On The Min: Strength með lóðum, Burn með þoltæki, annars Power. */
+function buildOnTheMin(
+  picker: Picker,
+  counts: EquipmentCounts,
+  level: Level,
+  rounds: number,
+  minutes: Minutes,
+  quiet: boolean,
+): { blocks: WorkoutBlock[]; name: string } {
+  const four = minutes === 35;
+  const machine = availableMachines(counts)[0];
+  const stations: Station[] = [];
+  const exercises: WorkoutExercise[] = [];
+  const addSuperset = (roles: Role[], reps: string) => {
+    const got = fillBlock(picker, roles, reps);
+    if (got.length === 0) return;
+    exercises.push(...got);
+    stations.push({ count: got.length });
+  };
+  let name: string;
+  if (hasLoad(counts)) {
+    name = "On The Min Strength";
+    const reps = level === "MB2" ? "8-10" : "6-8";
+    if (four) addSuperset(["power_lower", "power_upper"], "4-6"); // power alltaf fyrst
+    addSuperset(["squat", "push_h"], reps);
+    addSuperset(["pull_h", "hinge"], reps);
+    addSuperset([pick(picker.rng, ["lunge", "push_v"] as Role[]), "core"], reps);
+  } else if (machine) {
+    name = "On The Min Burn";
+    const target = machine === "treadmill" ? "45 sek hratt" : OTM_KCAL[level];
+    stations.push({ machine, target, count: 0 });
+    addSuperset(["squat", "push_h"], "6-8");
+    if (four) stations.push({ machine, target, count: 0 });
+    addSuperset(["hinge", "pull_h"], "6-8");
+  } else if (!quiet) {
+    name = "On The Min Power";
+    const reps = level === "MB3" ? "3-5" : "6-8";
+    addSuperset(["power_upper", "core"], reps);
+    addSuperset(["power_lower", "power_upper"], reps);
+    addSuperset(["cardio"], "15 sek, allt í botn");
+    if (four) addSuperset(["power_upper", "power_lower"], reps);
+  } else {
+    name = "On The Min Strength";
+    addSuperset(["squat", "push_h"], "8-10");
+    addSuperset(["pull_h", "hinge"], "8-10");
+    addSuperset(["lunge", "core"], "8-10");
+    if (four) addSuperset(["push_v", "core"], "8-10");
+  }
+  return {
+    name,
+    blocks: [
+      {
+        kind: "emom",
+        title: `${rounds} umferðir`,
+        info: `Ný stöð á hverri mínútu · ${stations.length} stöðvar × ${rounds} umferðir`,
+        minutes: rounds * stations.length,
+        restAfterSec: 0,
+        exercises,
+        rounds,
+        stations,
+      },
+    ],
+  };
+}
+
+/** Density: hringur innan 2 mín; afgangurinn er hvíld. */
+function buildDensity(
+  picker: Picker,
+  counts: EquipmentCounts,
+  level: Level,
+  rounds: number,
+  quiet: boolean,
+): { blocks: WorkoutBlock[]; name: string } {
+  const power = !hasLoad(counts) && !quiet;
+  const two = rounds > 10;
+  const perBlock = two ? Math.ceil(rounds / 2) : rounds;
+  let layout: Role[][];
+  let reps: string;
+  if (power) {
+    reps = level === "MB3" ? "3-5" : "4-6";
+    layout = [
+      ["power_lower", "power_upper", "power_lower", "power_upper"],
+      ["power_upper", "power_lower", "cardio", "core"],
+    ];
+  } else if (level === "MB3") {
+    reps = "15";
+    layout = [
+      ["squat", "pull_h", "push_v"],
+      ["hinge", "push_h", "core"],
+    ];
+  } else {
+    reps = level === "MB1" ? "10" : "8-10";
+    layout = [
+      ["squat", "hinge", "push_h", "pull_h"],
+      ["lunge", "push_v", "hinge", "core"],
+    ];
+  }
+  const n = two ? 2 : 1;
+  return {
+    name: power ? "Density Power" : "Density Strength",
+    blocks: layout.slice(0, n).map((roles, i) => ({
+      kind: "density" as const,
+      title: n > 1 ? `Hringur ${i + 1}` : `${perBlock} umferðir`,
+      info: `2 mín tímarammi × ${perBlock} umferðir`,
+      minutes: perBlock * 2,
+      restAfterSec: restAfter(i, n, 60),
+      exercises: fillBlock(picker, roles, reps),
+      rounds: perBlock,
+      capSec: 120,
+    })),
+  };
+}
+
+/** Duplus: supersett 3-6-12-24 reps innan 8 mín. */
+function buildDuplus(picker: Picker, supersets: number): WorkoutBlock[] {
+  const layout: Role[][] = [
+    ["hinge", "push_h"],
+    ["squat", "pull_h"],
+    [pick(picker.rng, ["push_v", "lunge"] as Role[]), "core"],
+  ];
+  return layout.slice(0, supersets).map((roles, i) => ({
+    kind: "duplus" as const,
+    title: `Tímarammi ${i + 1}`,
+    info: "8 mín tímarammi · 3-6-12-24 reps",
+    minutes: 8,
+    restAfterSec: restAfter(i, supersets, 90),
+    exercises: fillBlock(picker, roles, "3-6-12-24"),
+  }));
+}
+
+/** Timed Rest-Pause: hver æfing 20/10 × 4, 90 sek hvíld á milli. */
+function buildTimed(picker: Picker, count: number): WorkoutBlock[] {
+  const roles: Role[] =
+    count <= 4
+      ? ["hinge", "push_h", "pull_h", "core"]
+      : count <= 6
+        ? ["hinge", "push_h", "pull_h", "squat", "push_v", "core"]
+        : ["hinge", "push_h", "pull_h", "squat", "push_v", "lunge", "pull_v", "core"];
+  const blocks: WorkoutBlock[] = [];
+  const inWorkout = new Set<Role>();
+  for (const role of roles.slice(0, count)) {
+    const ex = picker.pick(role, inWorkout, "20 sek vinna / 10 sek hvíld × 4");
+    if (!ex) {
+      picker.notices.add(`Engin æfing fannst fyrir ${ROLE_NAME_IS[role]} með þessum búnaði.`);
+      continue;
+    }
+    inWorkout.add(ex.role);
+    blocks.push({
+      kind: "timed",
+      title: `Æfing ${blocks.length + 1}`,
+      info: "20 sek vinna / 10 sek hvíld × 4",
+      minutes: 2,
+      restAfterSec: 90,
+      exercises: [ex],
+      rounds: 4,
+      intervals: [{ workSec: 20, restSec: 10, target: "Eins margar og þú getur" }],
+    });
+  }
+  if (blocks.length > 0) blocks[blocks.length - 1].restAfterSec = 0;
+  return blocks;
 }
 
 function buildEndurance(
@@ -443,6 +745,7 @@ function buildEndurance(
       {
         kind: "endurance",
         title: `${rounds} hringir`,
+        info: "Vinna / hvíld: 30/30 · 45/45 · 60/60 sek",
         minutes: rounds * 4.5,
         restAfterSec: 0,
         exercises: [],
@@ -458,6 +761,7 @@ function buildEndurance(
     {
       kind: "endurance",
       title: `${rounds} hringir`,
+      info: "Vinna / hvíld: 30/30 · 45/45 · 60/60 sek. Ein æfing á hvert vinnubil.",
       minutes: rounds * 4.5,
       restAfterSec: 0,
       exercises,
@@ -500,17 +804,42 @@ export function generateTravelWorkout(input: GenerateInput): GeneratedWorkout {
   const format =
     input.format && PLAN[input.format][input.minutes] != null
       ? input.format
-      : chooseFormat(input.equipment, input.minutes);
+      : chooseFormat(input.equipment, input.minutes, input.style ?? "mix", input.avoidFormats ?? [], input.seed);
   const size = PLAN[format][input.minutes] as number;
   const rng = makeRng(`${input.seed}|${format}|${input.minutes}`);
   const picker = new Picker(buildPools(input, counts), counts, rest, rng, input.recentIds ?? []);
 
-  const blocks =
-    format === "wave"
-      ? buildWave(picker, rng, size)
-      : format === "base_burn"
-        ? buildBaseBurn(picker, counts, input.level, size)
-        : buildEndurance(picker, counts, input.level, size);
+  let name = FORMAT_NAME[format];
+  let blocks: WorkoutBlock[];
+  switch (format) {
+    case "wave":
+      blocks = buildWave(picker, rng, size);
+      break;
+    case "base_burn":
+    case "base_strength":
+      blocks = buildBase(picker, counts, input.level, size, format === "base_strength");
+      break;
+    case "on_the_min": {
+      const r = buildOnTheMin(picker, counts, input.level, size, input.minutes, input.quiet);
+      blocks = r.blocks;
+      name = r.name;
+      break;
+    }
+    case "density": {
+      const r = buildDensity(picker, counts, input.level, size, input.quiet);
+      blocks = r.blocks;
+      name = r.name;
+      break;
+    }
+    case "duplus":
+      blocks = buildDuplus(picker, size);
+      break;
+    case "timed":
+      blocks = buildTimed(picker, size);
+      break;
+    default:
+      blocks = buildEndurance(picker, counts, input.level, size);
+  }
 
   const warmupMin = warmupMinutes(input.minutes);
   const mainMin = mainMinutes(blocks);
@@ -520,8 +849,10 @@ export function generateTravelWorkout(input: GenerateInput): GeneratedWorkout {
     all.push(...b.exercises);
   }
   return {
-    version: 1,
+    version: 2,
     format,
+    name,
+    description: FORMAT_DESCRIPTION[format],
     level: input.level,
     minutes: input.minutes,
     quiet: input.quiet,

@@ -60,9 +60,8 @@ Heiti í valmynd: **Ferðaæfing**. Slóð: `/app/ferd`. Líka hnappur á Yfirli
 1. **Mynd.** Einn stór hnappur: „Sýndu mér hvað þú hefur“. Tekur 1–3 myndir eða myndband upp að 20 sek. Minni hlekkir undir: „Velja af lista“ og „Enginn búnaður“.
 2. **Staðfesting, einn skjár.** Búnaðurinn birtist sem merki sem má eyða, breyta og bæta við. Óvissir hlutir eru merktir „Er þetta rétt?“. Á sama skjá er tíminn: **15, 25 eða 35 mín** (25 sjálfgefið). Svo „Búa til æfingu“.
 3. **Æfingin.** Upphitun, blokkir, reps, hvíld og myndband við hverja æfingu. „Skipta“ er við hverja æfingu og „Fá aðra æfingu“ býr til nýja í heild.
-   - **Uppsetning (ný, 29.12.2026):** „Endurtekningar“ eða „Á tíma“. Valið á staðfestingarskjánum og má skipta á æfingaskjánum án þess að búa til nýja æfingu.
-   - **Á tíma:** hver stöð er 30 sek vinna / 10 sek hvíld, í hring innan sama tímaramma (Wave: 3 stöðvar × 4 hringir = 8 mín; Base Burn: grunnur + 4 = 5 stöðvar × 3 hringir = 10 mín). Heildartíminn breytist því ekki. Æfing á hlið: 15 sek á hvora hlið. Endurance er alltaf á tíma.*
-   - **„Byrja með tímamæli“:** innbyggður interval-teljari svo ekki þurfi annað app. Stór niðurtalning, heiti æfingar, hringur x/y, „Næst: …“ í hvíld, píp á 3-2-1 og við skipti, titringur (Android), skjárinn helst vakandi (Wake Lock), hlé / fyrra / næsta. Í reps-leið telur hann niður hvern tímaramma og sýnir æfingalistann. Í lokin: „Klára og skrá“.
+   - **Uppsetning:** „Blanda“, „Endurtekningar“ eða „Á tíma“ á staðfestingarskjánum (sjá kafla 8).
+   - **„Byrja með tímamæli“:** innbyggður interval-teljari svo ekki þurfi annað app, byggður á uppsetningunni: tímarammar (Wave, Base, Duplus), mínúta á stöð (On The Min), 2 mín á umferð (Density), 20/10 × 4 (Timed) og vinnubil (Endurance). Stór niðurtalning, heiti, umferð x/y, „Næst: …“ í hvíld, píp á 3-2-1 og við skipti, titringur (Android), skjárinn helst vakandi, hlé / fyrra / næsta. Í lokin: „Klára og skrá“.
    - Tímalínan er hreint fall í `src/lib/home/timeline.ts` (prófað í `tests/home/timeline.test.mjs`).
 4. **Búið.** „Klára og skrá“ með RPE. Má sleppa.
 
@@ -203,28 +202,40 @@ Reglur:
 Skrá: `src/lib/home/generate.ts`. Hreint fall án gervigreindar, gagnagrunns, innskráningar og aðildar:
 
 ```ts
-generateTravelWorkout({ equipment, level, minutes, format?, quiet, rest, exercises, recentIds, seed })
+generateTravelWorkout({ equipment, level, minutes, format?, style?, avoidFormats?, quiet, rest, exercises, recentIds, seed })
 ```
+
+Migration 42 (keyrð 29.12.2026) víkkar `home_workouts.format` fyrir nýju uppsetningarnar.
 
 Sama `seed` gefur alltaf sömu æfingu. `format` er valfrjálst; annars velur `chooseFormat` (sjá hér að neðan).
 
-### Tími og tegund
-Tíminn er með upphitun: 3 mín í 15 mín æfingu, annars 5 mín. Stjörnumerkt eru tillögur sem Helgi þarf að samþykkja.
+### Tími og uppsetning (breytt 29.12.2026: uppsetningar Metabolic)
+Helgi: „kerfið þarf að þekkja tímasettinn, on the min, density, duplus, og base uppsetningarnar“. Smiðurinn byggir nú á uppsetningunum í `supabase/data/structures.json`, aðlöguðum að ferðaæfingu. Tíminn er með upphitun: 3 mín í 15 mín æfingu, annars 5 mín. Stjörnumerkt eru tillögur sem Helgi þarf að samþykkja.
 
-| Tegund | Uppbygging | 15 mín | 25 mín | 35 mín |
+| Uppsetning | Uppbygging (eins og á æfingablöðunum) | 15 mín | 25 mín | 35 mín |
 |---|---|---|---|---|
-| **Wave** | Þrísett í 8 mín tímaramma, 5-4-3 reps, 2 mín hvíld á milli | ekki í boði | 2 þrísett (18 mín)* | 3 þrísett (28 mín) |
-| **Base Burn** | 10 mín tímarammi: cardio-grunnur + 4 æfingar × 15 reps, 2 mín hvíld á milli | 1 blokk (10 mín)* | 2 blokkir (22 mín, alls 27) | ekki í boði |
-| **Endurance** | Í hverjum hring: 30/30, 45/45, 60/60 sek hvíld/vinna | ekki í boði | 4 hringir (18 mín)* | 6 hringir (27 mín) |
+| **Wave Power/Strength** | Þrísett í 8 mín tímaramma, 5-4-3 reps, power fyrst, 2 mín hvíld | – | 2 þrísett | 3 þrísett |
+| **Base Burn** | 10 mín tímarammi: cardio-grunnur + 4 × 15 reps, 2 mín hvíld | 1 | 2 | – |
+| **Base Strength** | 10 mín tímarammi: þungur grunnur 3–5 reps + 4 × 15 reps, 2 mín hvíld | 1 | 2 | – |
+| **On The Min** | Ný stöð á hverri mínútu (supersett), afgangurinn hvíld | 3 stöðvar × 4 | 3 × 6 | 4 × 7 (power fyrst) |
+| **Density** | 2 mín tímarammi á hring, afgangurinn hvíld; auto-regla 45–50 / 75–90 sek | 6 umferðir | 10 | 2 hringir × 7, 1 mín hvíld |
+| **Duplus Strength** | Supersett 3-6-12-24 reps innan 8 mín, 90 sek hvíld | – | 2 | 3 |
+| **Timed Rest-Pause** | 20 sek vinna / 10 sek hvíld × 4 á hverja æfingu (eins margar og hægt er), 90 sek á milli | 4 æfingar | 6 | 8 |
+| **Endurance** | 30/30, 45/45, 60/60 sek í hverjum hring | – | 4 hringir | 6 hringir |
+
+**Afbrigði eftir búnaði:** On The Min Strength (lóð, reps MB1/MB3 6-8, MB2 8-10*), On The Min Burn (þoltæki), On The Min Power (líkamsþyngd); Density Strength (lóð eða „Hljóðlátt“; MB1 4 × 10, MB2 4 × 8-10, MB3 3 × 15) eða Density Power (líkamsþyngd, 4-6 / MB3 3-5 reps).
 
 **Sjálfvirkt val (`chooseFormat`)***
-- 15 mín: alltaf Base Burn.
-- Ketilbjöllur, handlóð eða stöng: Wave.
-- Aðeins þoltæki (stóll talinn með sem ekkert): Endurance.
-- Annars, t.d. enginn búnaður eða bara teygja: Base Burn í 25 mín, Endurance í 35 mín.
-- „Fá aðra æfingu“ (`nextFormat`) má skipta um tegund, svo tilbreytingin verði raunveruleg.
+- Lóð (ketilbjöllur, handlóð, stöng): Wave, Base Strength, On The Min, Density, Duplus, Timed eða Base Burn.
+- Aðeins þoltæki (stóll talinn sem ekkert): Endurance, Base Burn eða On The Min.
+- Annars (líkamsþyngd, teygja, JG …): Base Burn, On The Min, Density, Duplus, Timed eða Endurance.
+- Valið er slembið (eftir seed) úr því sem passar tímanum, og helst ekki sama uppsetning og í síðustu tveimur æfingum.
+- **„Uppsetning“ á staðfestingarskjánum:** „Blanda“ (sjálfgefið), „Endurtekningar“ (Wave, Base, Density, Duplus) eða „Á tíma“ (On The Min, Timed, Endurance). Innbyggði teljarinn fylgir uppsetningunni sjálfri; tilbúna 30/10-reglan frá 29.12. er horfin.
+- „Fá aðra æfingu“ (`nextFormat`) velur aðra uppsetningu sem passar.
 
-**Létt lóð (`lightWeightsFormat`):** hnappurinn „Lóðin eru of létt“ í Wave býr til Base Burn með sama búnaði, eða Endurance í 35 mín.*
+**Létt lóð (`lightWeightsFormat`):** „Lóðin eru of létt“ (í Wave, On The Min og Base Strength) býr til Density (fleiri reps), eða Timed ef „Á tíma“ er valið.*
+
+**Búnaður og nöfn:** smiðurinn velur helst æfingu sem er gerð fyrir búnaðinn (fyrsti búnaðarkostur passar) og í styrktarhlutverkum helst æfingu sem notar lóðin. Ef ketilbjölluæfing er gerð með handlóði (eða öfugt) breytist nafnið („Kettlebell Swing“ → „DB Swing“) og sagt er að myndbandið sýni hinn búnaðinn.
 
 ### Hlutverk í Wave
 - Þrísett 1: `power_lower`, `power_upper`, power að eigin vali

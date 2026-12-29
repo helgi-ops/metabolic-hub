@@ -20,6 +20,7 @@ import type {
   Level,
   Minutes,
   RestArea,
+  Style,
 } from "@/lib/home/types";
 import type { Json } from "@/lib/types/database";
 
@@ -31,6 +32,8 @@ export type TravelRequest = {
   minutes: Minutes;
   quiet: boolean;
   rest: RestArea | null;
+  /** „Blanda“, „Endurtekningar“ eða „Á tíma“. */
+  style?: Style;
 };
 
 export type TravelResult =
@@ -41,7 +44,17 @@ type Supa = Awaited<ReturnType<typeof createClient>>;
 
 const LEVELS: readonly Level[] = ["MB1", "MB2", "MB3"];
 const MINUTES: readonly Minutes[] = [15, 25, 35];
-const FORMATS: readonly Format[] = ["wave", "base_burn", "endurance"];
+const FORMATS: readonly Format[] = [
+  "wave",
+  "base_burn",
+  "base_strength",
+  "on_the_min",
+  "density",
+  "duplus",
+  "timed",
+  "endurance",
+];
+const STYLES: readonly Style[] = ["mix", "reps", "timed"];
 
 // ------------------------------------------------------------------ aðgangur og inntak
 
@@ -96,6 +109,7 @@ function cleanRequest(r: TravelRequest): TravelRequest | null {
     minutes: r.minutes,
     quiet: r.quiet === true,
     rest,
+    style: STYLES.includes(r.style as Style) ? r.style : "mix",
   };
 }
 
@@ -129,22 +143,28 @@ async function loadBank(supabase: Supa): Promise<{ exercises: HomeExercise[]; vi
   return { exercises, videos };
 }
 
-/** Æfingar úr síðustu þremur ferðaæfingum (forðast endurtekningu). */
-async function recentExerciseIds(supabase: Supa, userId: string, excludeId?: string): Promise<string[]> {
+/** Æfingar og uppsetningar úr síðustu þremur ferðaæfingum (forðast endurtekningu). */
+async function recentWorkouts(
+  supabase: Supa,
+  userId: string,
+  excludeId?: string,
+): Promise<{ ids: string[]; formats: Format[] }> {
   let q = supabase
     .from("home_workouts")
-    .select("id, workout")
+    .select("id, format, workout")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(4);
   if (excludeId) q = q.neq("id", excludeId);
   const { data } = await q;
   const ids: string[] = [];
+  const formats: Format[] = [];
   for (const row of (data ?? []).slice(0, 3)) {
     const w = row.workout as unknown as GeneratedWorkout;
     if (w?.blocks) for (const e of workoutExercises(w)) ids.push(e.exerciseId);
+    if (FORMATS.includes(row.format as Format) && formats.length < 2) formats.push(row.format as Format);
   }
-  return ids;
+  return { ids, formats };
 }
 
 function videosFor(workout: GeneratedWorkout, all: Map<string, string>): Record<string, string> {
@@ -162,17 +182,18 @@ async function create(req: TravelRequest, format: Format | undefined): Promise<T
   if (!input) return { ok: false, message: "Ógilt val. Reyndu aftur." };
   const { supabase, userId } = access;
 
-  const [{ exercises, videos }, recentIds] = await Promise.all([
+  const [{ exercises, videos }, recent] = await Promise.all([
     loadBank(supabase),
-    recentExerciseIds(supabase, userId),
+    recentWorkouts(supabase, userId),
   ]);
   if (exercises.length === 0) return { ok: false, message: "Æfingabankinn er tómur. Hafðu samband við þjálfara." };
 
   const workout = generateTravelWorkout({
     ...input,
     format,
+    avoidFormats: recent.formats,
     exercises,
-    recentIds,
+    recentIds: recent.ids,
     seed: crypto.randomUUID(),
   });
 
@@ -204,14 +225,14 @@ export async function createTravelWorkout(req: TravelRequest): Promise<TravelRes
 export async function anotherTravelWorkout(req: TravelRequest, current: Format): Promise<TravelResult> {
   const input = cleanRequest(req);
   if (!input || !FORMATS.includes(current)) return { ok: false, message: "Ógilt val. Reyndu aftur." };
-  return create(input, nextFormat(current, input.equipment, input.minutes));
+  return create(input, nextFormat(current, input.equipment, input.minutes, input.style, crypto.randomUUID()));
 }
 
-/** „Lóðin eru of létt“: Base Burn með sama búnaði, eða Endurance í 35 mín. */
+/** „Lóðin eru of létt“: uppsetning með fleiri reps (Density), eða Timed ef óskað er „Á tíma“. */
 export async function lighterTravelWorkout(req: TravelRequest): Promise<TravelResult> {
   const input = cleanRequest(req);
   if (!input) return { ok: false, message: "Ógilt val. Reyndu aftur." };
-  return create(input, lightWeightsFormat(input.minutes));
+  return create(input, lightWeightsFormat(input.minutes, input.style));
 }
 
 /** „Skipta“: önnur æfing í sama hlutverki. Uppfærir vistuðu æfinguna. */
@@ -234,9 +255,9 @@ export async function swapTravelExercise(
   if (row.log_id) return { ok: false, message: "Æfingin hefur þegar verið skráð." };
 
   const workout = row.workout as unknown as GeneratedWorkout;
-  const [{ exercises, videos }, recentIds] = await Promise.all([
+  const [{ exercises, videos }, recent] = await Promise.all([
     loadBank(supabase),
-    recentExerciseIds(supabase, userId, id),
+    recentWorkouts(supabase, userId, id),
   ]);
   const input = {
     equipment: cleanEquipment(row.equipment),
@@ -246,7 +267,7 @@ export async function swapTravelExercise(
     quiet: workout.quiet,
     rest: workout.rest,
     exercises,
-    recentIds,
+    recentIds: recent.ids,
     seed: workout.seed,
   };
   const swapped = swapExercise(workout, input, blockIndex, exerciseIndex, crypto.randomUUID());

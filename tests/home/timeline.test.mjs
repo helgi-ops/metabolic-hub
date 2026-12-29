@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateTravelWorkout, parseDetectedEquipment } from "../../src/lib/home/generate.ts";
-import { buildTimeline, timedRounds, totalSeconds, TIMED_WORK_SEC, TIMED_REST_SEC } from "../../src/lib/home/timeline.ts";
+import { buildTimeline, totalSeconds } from "../../src/lib/home/timeline.ts";
+import { eligibleFormats } from "../../src/lib/home/generate.ts";
 import { loadBank } from "./bank.mjs";
 
 const BANK = loadBank();
@@ -30,67 +31,70 @@ function* workouts() {
   for (const [name, equipment] of Object.entries(EQUIPMENT))
     for (const level of ["MB1", "MB2", "MB3"])
       for (const minutes of [15, 25, 35])
-        for (const quiet of [false, true]) {
-          const w = generateTravelWorkout({ equipment, level, minutes, quiet, exercises: BANK, seed: `${name}-${level}-${minutes}-${quiet}` });
-          yield { name, level, minutes, quiet, w };
-        }
+        for (const format of eligibleFormats(equipment, minutes))
+          for (const quiet of [false, true]) {
+            const w = generateTravelWorkout({ equipment, level, minutes, format, quiet, exercises: BANK, seed: `${name}-${level}-${minutes}-${quiet}` });
+            yield { name, level, minutes, quiet, w };
+          }
 }
 
-test("tímalínan heldur heildartíma æfingarinnar í báðum leiðum", () => {
+test("tímalínan er nákvæmlega jafnlöng æfingunni, í öllum uppsetningum", () => {
   let n = 0;
+  const formats = new Set();
   for (const { name, level, minutes, w } of workouts()) {
-    for (const mode of ["reps", "timed"]) {
-      const segs = buildTimeline(w, mode);
-      const sec = totalSeconds(segs);
-      const label = `${name} ${level} ${minutes} ${w.format} ${mode}`;
-      // Tímasett: námundun hringja má víkja um eina mínútu á blokk.
-      const tol = mode === "timed" ? 60 * w.blocks.length : 0;
-      assert.ok(Math.abs(sec - w.totalMin * 60) <= tol, `${label}: ${sec} s en æfingin er ${w.totalMin} mín`);
-      assert.ok(segs.every((s) => s.seconds > 0 && s.title), `${label}: tómt bil`);
-      assert.equal(segs[0].kind, "warmup", label);
-      assert.notEqual(segs.at(-1).kind, "block_rest", `${label}: endar á hvíld`);
-      n++;
-    }
+    const segs = buildTimeline(w);
+    const label = `${name} ${level} ${minutes} ${w.name}`;
+    assert.equal(totalSeconds(segs), Math.round(w.totalMin * 60), label);
+    assert.ok(segs.every((s) => s.seconds > 0 && s.title), `${label}: tómt bil`);
+    assert.equal(segs[0].kind, "warmup", label);
+    assert.notEqual(segs.at(-1).kind, "block_rest", `${label}: endar á hvíld milli blokka`);
+    formats.add(w.format);
+    n++;
   }
-  assert.ok(n > 100);
+  assert.ok(n > 200);
+  assert.equal(formats.size, 8, [...formats].join(","));
 });
 
-test("tímasett leið: 30/10 á hverri stöð og grunnurinn fyrstur í Base Burn", () => {
+test("On The Min: ein mínúta á stöð, stöðvar í röð í hverri umferð", () => {
   for (const { w } of workouts()) {
-    const segs = buildTimeline(w, "timed");
+    if (w.format !== "on_the_min") continue;
+    const b = w.blocks[0];
+    const mins = buildTimeline(w).filter((s) => s.blockTitle?.startsWith("Mínúta"));
+    assert.equal(mins.length, b.rounds * b.stations.length);
+    assert.ok(mins.every((s) => s.seconds === 60 && s.list.length > 0));
+    assert.equal(mins[0].title, mins[b.stations.length].title);
+  }
+});
+
+test("Timed Rest-Pause: 20/10 × 4 á hverja æfingu, 90 sek á milli", () => {
+  for (const { w } of workouts()) {
+    if (w.format !== "timed") continue;
+    const segs = buildTimeline(w);
     for (const b of w.blocks) {
       const mine = segs.filter((s) => s.blockTitle === b.title);
-      if (b.kind === "endurance") continue;
-      const work = mine.filter((s) => s.kind === "work");
-      const rest = mine.filter((s) => s.kind === "rest");
-      const stations = b.exercises.length + (b.base ? 1 : 0);
-      assert.equal(work.length, stations * timedRounds(b));
-      assert.ok(work.every((s) => s.seconds === TIMED_WORK_SEC));
-      assert.ok(rest.every((s) => s.seconds === TIMED_REST_SEC));
-      if (b.base?.kind === "exercise") assert.equal(work[0].title, b.base.exercise.name);
-      // Hvíld segir alltaf hvað kemur næst nema eftir síðustu stöð
-      assert.ok(rest.slice(0, -1).every((s) => s.next));
+      assert.deepEqual(mine.map((s) => s.seconds), [20, 10, 20, 10, 20, 10, 20, 10]);
+      assert.ok(mine.filter((s) => s.kind === "work").every((s) => s.title === b.exercises[0].name));
+    }
+    assert.ok(segs.filter((s) => s.kind === "block_rest").every((s) => s.seconds === 90));
+  }
+});
+
+test("Density: 2 mín tímarammi á hverja umferð", () => {
+  for (const { w } of workouts()) {
+    if (w.format !== "density") continue;
+    for (const b of w.blocks) {
+      const caps = buildTimeline(w).filter((s) => s.kind === "cap" && s.blockTitle === b.title);
+      assert.equal(caps.length, b.rounds);
+      assert.ok(caps.every((s) => s.seconds === 120));
     }
   }
 });
 
-test("Wave í tímasettri leið: 4 hringir, power-æfingin fyrst", () => {
+test("Wave, Base og Duplus: einn tímarammi á blokk með öllum æfingunum", () => {
   for (const { w } of workouts()) {
-    if (w.format !== "wave") continue;
+    if (!["wave", "base_burn", "base_strength", "duplus"].includes(w.format)) continue;
     for (const b of w.blocks) {
-      assert.equal(timedRounds(b), 4);
-      const first = buildTimeline(w, "timed").find((s) => s.blockTitle === b.title && s.kind === "work");
-      assert.equal(first.title, b.exercises[0].name);
-    }
-  }
-});
-
-test("reps-leið: einn tímarammi á blokk með öllum æfingunum", () => {
-  for (const { w } of workouts()) {
-    const segs = buildTimeline(w, "reps");
-    for (const b of w.blocks) {
-      if (b.kind === "endurance") continue;
-      const cap = segs.filter((s) => s.kind === "cap" && s.blockTitle === b.title);
+      const cap = buildTimeline(w).filter((s) => s.kind === "cap" && s.blockTitle === b.title);
       assert.equal(cap.length, 1);
       assert.equal(cap[0].seconds, b.minutes * 60);
       assert.equal(cap[0].list.length, b.exercises.length + (b.base ? 1 : 0));
@@ -98,11 +102,10 @@ test("reps-leið: einn tímarammi á blokk með öllum æfingunum", () => {
   }
 });
 
-test("Endurance er eins í báðum leiðum (alltaf á tíma)", () => {
+test("Endurance: 30, 45 og 60 sek vinna", () => {
   for (const { w } of workouts()) {
     if (w.format !== "endurance") continue;
-    assert.deepEqual(buildTimeline(w, "reps"), buildTimeline(w, "timed"));
-    const work = buildTimeline(w, "reps").filter((s) => s.kind === "work").map((s) => s.seconds);
+    const work = buildTimeline(w).filter((s) => s.kind === "work").map((s) => s.seconds);
     assert.deepEqual(work.slice(0, 3), [30, 45, 60]);
   }
 });

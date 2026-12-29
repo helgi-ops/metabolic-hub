@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import {
   availableMachines,
   chooseFormat,
+  displayName,
+  eligibleFormats,
   equipmentCounts,
   formatsFor,
   generateTravelWorkout,
@@ -68,8 +70,15 @@ const RESTED = {
 const EXPECTED_TOTAL = {
   wave: { 25: 23, 35: 33 },
   base_burn: { 15: 13, 25: 27 },
+  base_strength: { 15: 13, 25: 27 },
+  on_the_min: { 15: 15, 25: 23, 35: 33 },
+  density: { 15: 15, 25: 25, 35: 34 },
+  duplus: { 25: 22.5, 35: 32 },
+  timed: { 15: 15.5, 25: 24.5, 35: 31.5 },
   endurance: { 25: 23, 35: 32 },
 };
+const REPS_FORMATS = ["wave", "base_burn", "base_strength", "density", "duplus"];
+const TIMED_FORMATS = ["on_the_min", "timed", "endurance"];
 
 function* combinations() {
   for (const [eqName, equipment] of Object.entries(EQUIPMENT))
@@ -124,6 +133,29 @@ test("allar samsetningar: búnaður, stig, samþykki, hljóð, hvíld og röð",
       for (const m of b.machines ?? []) assert.ok(machines.has(m), `${where}: tæki vantar`);
     }
 
+    // Smíð hverrar uppsetningar.
+    for (const b of w.blocks) {
+      if (b.kind === "emom") {
+        const n = (b.stations ?? []).reduce((a, st) => a + st.count, 0);
+        assert.equal(n, b.exercises.length, `${where}: stöðvar og æfingar passa ekki`);
+        assert.equal(b.minutes, (b.stations ?? []).length * b.rounds, `${where}: On The Min tími`);
+      }
+      if (b.kind === "duplus") assert.ok(b.exercises.every((e) => e.reps === "3-6-12-24"), `${where}: Duplus reps`);
+      if (b.kind === "timed") {
+        assert.equal(b.exercises.length, 1, `${where}: Timed ein æfing á blokk`);
+        assert.deepEqual([b.rounds, b.intervals[0].workSec, b.intervals[0].restSec], [4, 20, 10], `${where}: Timed 20/10 × 4`);
+      }
+      if (b.kind === "density") assert.equal(b.capSec, 120, `${where}: Density 2 mín`);
+      if (w.format === "base_strength") assert.equal(b.base?.kind, "exercise", `${where}: Base Strength án grunns`);
+    }
+    assert.ok(w.name && w.description, `${where}: heiti eða lýsing vantar`);
+
+    // On The Min Strength: power aðeins á fyrstu stöð (power alltaf fyrst).
+    if (w.name === "On The Min Strength" && w.blocks[0].stations) {
+      const first = w.blocks[0].stations[0].count;
+      w.blocks[0].exercises.slice(first).forEach((e) => assert.ok(!isPowerRole(e.requestedRole), `${where}: power eftir styrk`));
+    }
+
     // Power alltaf fremst í Wave: fyrsta þrísett biður um power og power kemur aldrei síðar.
     if (w.format === "wave") {
       const [first, ...later] = w.blocks;
@@ -132,7 +164,7 @@ test("allar samsetningar: búnaður, stig, samþykki, hljóð, hvíld og röð",
         for (const e of b.exercises) assert.ok(!isPowerRole(e.role), `${where}: power eftir styrk (${e.name})`);
     }
   }
-  assert.ok(count > 3000, `aðeins ${count} samsetningar`);
+  assert.ok(count > 8000, `aðeins ${count} samsetningar`);
 });
 
 test("sama seed gefur alltaf sömu æfingu, óháð röð bankans", () => {
@@ -167,37 +199,89 @@ test("kapalvél hefur engin áhrif fyrr en kapalæfingar eru merktar", () => {
 
 // ------------------------------------------------------------------ tegund
 
-test("sjálfvirkt val á tegund", () => {
-  assert.equal(chooseFormat(EQUIPMENT.allt, 15), "base_burn");
-  assert.equal(chooseFormat(EQUIPMENT["ein ketilbjalla"], 25), "wave");
-  assert.equal(chooseFormat(EQUIPMENT.hótelsalur, 35), "wave");
-  assert.equal(chooseFormat([{ key: "barbell", count: 1 }], 35), "wave");
-  assert.equal(chooseFormat([{ key: "rower", count: 1 }], 25), "endurance");
-  assert.equal(chooseFormat([{ key: "treadmill", count: 1 }, { key: "chair", count: 1 }], 25), "endurance");
-  assert.equal(chooseFormat([], 25), "base_burn");
-  assert.equal(chooseFormat([], 35), "endurance");
-  assert.equal(chooseFormat(EQUIPMENT.teygja, 25), "base_burn");
-  assert.equal(chooseFormat(EQUIPMENT.hótelherbergi, 35), "endurance");
+test("uppsetning passar búnaðinum: Wave/Base Strength aðeins með lóðum, Endurance ekki með lóðum", () => {
+  for (const m of MINUTES) {
+    for (const [name, eq] of Object.entries(EQUIPMENT)) {
+      const pool = eligibleFormats(eq, m);
+      assert.ok(pool.length > 0, `${name} ${m}: ekkert í boði`);
+      assert.ok(pool.every((f) => formatsFor(m).includes(f)), `${name} ${m}: uppsetning ekki til fyrir tímann`);
+      const load = eq.some((it) => ["kettlebell", "dumbbell", "barbell"].includes(it.key));
+      if (!load) assert.ok(!pool.includes("wave") && !pool.includes("base_strength"), `${name} ${m}: lóðauppsetning án lóða`);
+      if (load) assert.ok(!pool.includes("endurance"), `${name} ${m}: Endurance með lóðum`);
+    }
+  }
+  assert.deepEqual(eligibleFormats([{ key: "rower", count: 1 }], 25).sort(), ["base_burn", "endurance", "on_the_min"]);
+  assert.deepEqual(eligibleFormats([{ key: "treadmill", count: 1 }, { key: "chair", count: 1 }], 35).sort(), ["endurance", "on_the_min"]);
+  assert.ok(eligibleFormats(EQUIPMENT["tvö handlóð"], 25).includes("wave"));
 });
 
-test("„Fá aðra æfingu“ skiptir um tegund þegar hægt er, en aldrei í Wave án lóða", () => {
-  assert.equal(nextFormat("base_burn", EQUIPMENT.allt, 15), "base_burn");
-  assert.notEqual(nextFormat("wave", EQUIPMENT.hótelsalur, 25), "wave");
-  assert.equal(nextFormat("base_burn", EQUIPMENT.hótelsalur, 25), "wave");
-  assert.equal(nextFormat("base_burn", [], 25), "endurance");
-  assert.equal(nextFormat("endurance", [], 25), "base_burn");
-  assert.equal(nextFormat("endurance", [], 35), "endurance");
+test("„Endurtekningar“ / „Á tíma“ sía uppsetningar", () => {
+  for (const m of MINUTES)
+    for (const eq of Object.values(EQUIPMENT)) {
+      for (const f of eligibleFormats(eq, m, "reps")) if (eligibleFormats(eq, m).some((x) => REPS_FORMATS.includes(x))) assert.ok(REPS_FORMATS.includes(f));
+      for (const f of eligibleFormats(eq, m, "timed")) if (eligibleFormats(eq, m).some((x) => TIMED_FORMATS.includes(x))) assert.ok(TIMED_FORMATS.includes(f));
+    }
+  const w = generateTravelWorkout({ equipment: EQUIPMENT["tvö handlóð"], level: "MB2", minutes: 25, style: "timed", quiet: false, exercises: BANK, seed: "t" });
+  assert.ok(TIMED_FORMATS.includes(w.format));
 });
 
-test("„Lóðin eru of létt“: Base Burn, eða Endurance í 35 mín", () => {
-  assert.equal(lightWeightsFormat(25), "base_burn");
-  assert.equal(lightWeightsFormat(35), "endurance");
-  for (const m of [25, 35]) assert.ok(formatsFor(m).includes(lightWeightsFormat(m)));
+test("sjálfvirkt val: ákvarðað af seed, dreifist og forðast síðustu uppsetningar", () => {
+  const eq = EQUIPMENT["tvö handlóð"];
+  assert.equal(chooseFormat(eq, 25, "mix", [], "x"), chooseFormat(eq, 25, "mix", [], "x"));
+  const seen = new Set(Array.from({ length: 60 }, (_, i) => chooseFormat(eq, 25, "mix", [], `s${i}`)));
+  assert.ok(seen.size >= 5, `aðeins ${[...seen]}`);
+  for (let i = 0; i < 40; i++) {
+    const f = chooseFormat(eq, 25, "mix", ["wave", "density"], `a${i}`);
+    assert.ok(f !== "wave" && f !== "density");
+  }
 });
 
-test("ógild tegund fyrir tímann víkur fyrir sjálfvirku vali", () => {
+test("„Fá aðra æfingu“ skiptir um uppsetningu þegar hægt er", () => {
+  for (const m of MINUTES)
+    for (const eq of Object.values(EQUIPMENT))
+      for (const cur of eligibleFormats(eq, m)) {
+        const next = nextFormat(cur, eq, m, "mix", "n");
+        assert.ok(eligibleFormats(eq, m).includes(next));
+        if (eligibleFormats(eq, m).length > 1) assert.notEqual(next, cur);
+      }
+});
+
+test("„Lóðin eru of létt“: Density (fleiri reps), eða Timed ef „Á tíma“", () => {
+  for (const m of MINUTES) {
+    assert.equal(lightWeightsFormat(m), "density");
+    assert.equal(lightWeightsFormat(m, "timed"), "timed");
+    assert.ok(formatsFor(m).includes(lightWeightsFormat(m)));
+  }
+});
+
+test("ógild uppsetning fyrir tímann víkur fyrir sjálfvirku vali", () => {
   const w = generateTravelWorkout({ equipment: EQUIPMENT.allt, level: "MB2", minutes: 15, format: "wave", quiet: false, exercises: BANK, seed: "s" });
-  assert.equal(w.format, "base_burn");
+  assert.ok(eligibleFormats(EQUIPMENT.allt, 15).includes(w.format));
+});
+
+test("handlóð eingöngu: handlóðaæfingar, aldrei ketilbjöllunafn", () => {
+  const eq = [{ key: "dumbbell", count: 10, weights_kg: [7.5, 10, 12.5] }];
+  let renamed = 0;
+  for (const level of LEVELS)
+    for (const minutes of MINUTES)
+      for (const format of eligibleFormats(eq, minutes))
+        for (const seed of SEEDS) {
+          const w = generateTravelWorkout({ equipment: eq, level, minutes, format, quiet: false, exercises: BANK, seed });
+          for (const e of workoutExercises(w)) {
+            assert.ok(!/kettlebell|\bKB\b/i.test(e.name), `${format} ${level}: ${e.name}`);
+            if (e.videoNote) renamed++;
+          }
+        }
+  assert.ok(renamed < 40, `of margar ketilbjölluæfingar með handlóði (${renamed})`);
+});
+
+test("nafn eftir búnaði: KB ↔ DB", () => {
+  assert.equal(displayName("Kettlebell Swing", { dumbbell: 1 }).name, "DB Swing");
+  assert.equal(displayName("2 KB 1-1/2 Front Squat", { dumbbell: 2 }).name, "2 DB 1-1/2 Front Squat");
+  assert.equal(displayName("DB Bent Over Row", { kettlebell: 1 }).name, "KB Bent Over Row");
+  assert.equal(displayName("Kettlebell Swing", { kettlebell: 1 }).name, "Kettlebell Swing");
+  assert.equal(displayName("Kettlebell Swing", { kettlebell: 1 }).videoNote, undefined);
+  assert.ok(displayName("Kettlebell Swing", { dumbbell: 1 }).videoNote);
 });
 
 // ------------------------------------------------------------------ varaleiðir og skilaboð
@@ -273,12 +357,9 @@ test("hótelherbergi (stóll, hljóðlátt): allir þrír tímar og „Hvíla“
       }
 });
 
-test("hótelsalur (handlóð, bekkur, hlaupabretti): Wave í 25/35, hlaupabretti í Base Burn", () => {
-  for (const minutes of [25, 35]) {
-    const w = generateTravelWorkout({ equipment: EQUIPMENT.hótelsalur, level: "MB2", minutes, quiet: false, exercises: BANK, seed: "gym" });
-    assert.equal(w.format, "wave");
-  }
-  const bb = generateTravelWorkout({ equipment: EQUIPMENT.hótelsalur, level: "MB2", minutes: 15, quiet: false, exercises: BANK, seed: "gym" });
+test("hótelsalur (handlóð, bekkur, hlaupabretti): lóðauppsetningar, hlaupabretti í Base Burn", () => {
+  for (const minutes of [25, 35]) assert.ok(eligibleFormats(EQUIPMENT.hótelsalur, minutes).includes("wave"));
+  const bb = generateTravelWorkout({ equipment: EQUIPMENT.hótelsalur, level: "MB2", minutes: 15, format: "base_burn", quiet: false, exercises: BANK, seed: "gym" });
   assert.equal(bb.format, "base_burn");
   assert.deepEqual(bb.blocks[0].base, { kind: "machine", machine: "treadmill", target: "8–10 kcal" });
 });

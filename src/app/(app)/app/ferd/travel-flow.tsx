@@ -9,6 +9,8 @@ import type {
   Level,
   Minutes,
   RestArea,
+  Style,
+  WorkoutBlock,
   WorkoutExercise,
 } from "@/lib/home/types";
 import {
@@ -21,7 +23,7 @@ import {
   type TravelResult,
 } from "./actions";
 import { IntervalTimer } from "./interval-timer";
-import { buildTimeline, timedLabel, TIMED_WORK_SEC, type SetMode } from "@/lib/home/timeline";
+import { buildTimeline, emomStations } from "@/lib/home/timeline";
 import { fileToJpegBase64 } from "@/lib/image-resize";
 import { videoToJpegFrames } from "@/lib/video-frames";
 
@@ -67,8 +69,37 @@ const ITEMS = new Map(GROUPS.flatMap((g) => g.items).map((i) => [i.key, i]));
 const FORMAT_LABEL: Record<Format, string> = {
   wave: "Wave Power/Strength",
   base_burn: "Base Burn",
+  base_strength: "Base Strength",
+  on_the_min: "On The Min",
+  density: "Density",
+  duplus: "Duplus Strength",
+  timed: "Timed Rest-Pause Strength",
   endurance: "Endurance",
 };
+
+const HEAVY: readonly Format[] = ["wave", "on_the_min", "base_strength"];
+const LOAD_KEYS: readonly EquipmentKey[] = ["kettlebell", "dumbbell", "barbell"];
+
+const STYLE_HELP: Record<Style, string> = {
+  mix: "Appið velur uppsetningu Metabolic sem passar búnaðinum.",
+  reps: "Wave, Base, Density eða Duplus: reps innan tímaramma.",
+  timed: "On The Min, Timed Rest-Pause eða Endurance: klukkan stýrir hverju setti.",
+};
+
+/** Merking æfingar eins og á æfingablöðum Metabolic (1a, 1b …). */
+function labelsFor(b: WorkoutBlock, bi: number): string[] {
+  const letters = "abcdefgh";
+  if (b.kind === "emom") {
+    const out: string[] = [];
+    (b.stations ?? []).forEach((st, si) => {
+      for (let k = 0; k < st.count; k++) out.push(st.count > 1 ? `${si + 1}${letters[k]}` : `${si + 1}`);
+    });
+    return out;
+  }
+  if (b.kind === "timed") return [`${bi + 1}`];
+  if (b.kind === "base_burn") return b.exercises.map((_, i) => `${i + 1}`);
+  return b.exercises.map((_, i) => `${bi + 1}${letters[i]}`);
+}
 
 const MACHINE_LABEL: Record<string, string> = {
   airbike: "Airbike",
@@ -173,8 +204,8 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
   const [uncertain, setUncertain] = useState<Set<EquipmentKey>>(new Set());
   const [weights, setWeights] = useState<Partial<Record<EquipmentKey, number[]>>>({});
 
-  // Reps eða tímasett sett + teljari
-  const [mode, setMode] = useState<SetMode>("reps");
+  // Ósk um tegund uppsetningar + teljari
+  const [style, setStyle] = useState<Style>("mix");
   const [timerOpen, setTimerOpen] = useState(false);
 
   const selected = (Object.entries(equipment) as [EquipmentKey, number][]).filter(([, n]) => n > 0);
@@ -189,6 +220,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
       minutes,
       quiet,
       rest,
+      style,
     };
   }
 
@@ -474,19 +506,16 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
 
         <section>
           <h2 className="mb-2 text-sm font-semibold">Uppsetning</h2>
-          <Segmented<SetMode>
-            value={mode}
-            onChange={setMode}
+          <Segmented<Style>
+            value={style}
+            onChange={setStyle}
             options={[
+              { value: "mix", label: "Blanda" },
               { value: "reps", label: "Endurtekningar" },
               { value: "timed", label: "Á tíma" },
             ]}
           />
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            {mode === "timed"
-              ? `Hver æfing í ${TIMED_WORK_SEC} sek. Tímamælir með hljóði leiðir þig í gegn.`
-              : "Ákveðinn fjöldi endurtekninga. Tímamælir telur niður hvern tímaramma."}
-          </p>
+          <p className="mt-1.5 text-xs text-muted-foreground">{STYLE_HELP[style]}</p>
         </section>
 
         {!initialLevel && (
@@ -585,7 +614,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
           <div className="rounded-2xl border border-accent/40 bg-accent/10 p-5">
             <div className="text-lg font-bold">Vel gert! Æfingin er skráð.</div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {FORMAT_LABEL[w.format]} · {w.totalMin} mín er komin í Æfingadagbókina.
+              {w.name ?? FORMAT_LABEL[w.format]} · {w.totalMin} mín er komin í Æfingadagbókina.
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
               <Link href="/app/log" className="rounded-xl border border-border px-4 py-2 text-sm hover:border-accent">
@@ -653,25 +682,25 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
 
   // ---------------------------------------------------------------- 3. æfingin
   const needsAnchor = selected.some(([k]) => k === "resistance_band" || k === "suspension");
-  const timed = mode === "timed";
+  const canLighter = HEAVY.includes(w.format) && selected.some(([k]) => LOAD_KEYS.includes(k));
 
-  function exerciseRow(e: WorkoutExercise, bi: number, ei: number | null, isEndurance = false) {
-    return exerciseRowInner(e, bi, ei, timed && !isEndurance);
-  }
-
-  function exerciseRowInner(e: WorkoutExercise, bi: number, ei: number | null, timed: boolean) {
+  function exerciseRow(e: WorkoutExercise, bi: number, ei: number | null, label?: string) {
     const url = e.videoId ? result!.videos[e.videoId] : undefined;
     const key = `${bi}:${ei}`;
     return (
       <li key={`${e.exerciseId}-${key}`} className="flex items-start justify-between gap-3 py-2.5">
         <div className="min-w-0">
-          <div className="font-medium">{e.name}</div>
+          <div className="font-medium">
+            {label && <span className="mr-1.5 font-mono text-xs text-accent">{label}</span>}
+            {e.name}
+          </div>
           <div className="text-xs text-muted-foreground">
-            {timed
-              ? `${TIMED_WORK_SEC} sek${e.perSide ? ` · ${TIMED_WORK_SEC / 2} sek á hvora hlið` : ""}`
-              : `${e.reps}${e.perSide ? " · á hvora hlið" : ""}`}
+            {e.reps}
+            {e.reps.endsWith("reps") || /[a-zá-þ]/i.test(e.reps) ? "" : " reps"}
+            {e.perSide ? " · á hvora hlið" : ""}
           </div>
           {e.cue && <div className="mt-1 text-xs text-muted-foreground">{e.cue}</div>}
+          {e.videoNote && <div className="mt-1 text-xs text-amber-400/90">{e.videoNote}</div>}
         </div>
         <div className="flex shrink-0 gap-1.5">
           {url && (
@@ -702,25 +731,13 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xl font-bold">{FORMAT_LABEL[w.format]}</h2>
+        <h2 className="text-xl font-bold">{w.name ?? FORMAT_LABEL[w.format]}</h2>
         <span className="text-sm text-muted-foreground">
           {w.totalMin} mín · {w.level}
           {w.quiet ? " · hljóðlátt" : ""}
         </span>
       </header>
-
-      <div className="flex items-center gap-3">
-        <div className="flex-1">
-          <Segmented<SetMode>
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "reps", label: "Endurtekningar" },
-              { value: "timed", label: "Á tíma" },
-            ]}
-          />
-        </div>
-      </div>
+      {w.description && <p className="-mt-3 text-sm text-muted-foreground">{w.description}</p>}
       <button
         type="button"
         onClick={() => setTimerOpen(true)}
@@ -752,64 +769,77 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
         </ul>
       </section>
 
-      {w.blocks.map((b, bi) => (
-        <section key={bi} className="rounded-2xl border border-border p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-semibold">{b.title}</h3>
-            <span className="text-xs text-muted-foreground">
-              {b.kind !== "endurance" && timed && `${b.minutes} mín · ${timedLabel(b)}`}
-              {b.kind === "triset" && !timed && `${b.minutes} mín tímarammi · 5-4-3 reps`}
-              {b.kind === "base_burn" && !timed && `${b.minutes} mín tímarammi · 15 reps`}
-              {b.kind === "endurance" && "30/30 · 45/45 · 60/60 sek hvíld/vinna"}
-            </span>
-          </div>
-
-          {b.base?.kind === "machine" && (
-            <p className="mt-2 text-sm">
-              Grunnur: <span className="font-medium">{MACHINE_LABEL[b.base.machine]}</span> ·{" "}
-              {timed ? `${TIMED_WORK_SEC} sek, hratt tempó` : b.base.target}
-            </p>
-          )}
-          {b.base?.kind === "exercise" && (
-            <div className="mt-1">
-              <div className="text-xs text-muted-foreground">Grunnur{timed ? "" : ` · ${b.base.target}`}</div>
-              <ul>{exerciseRow(b.base.exercise, bi, null)}</ul>
+      {w.blocks.map((b, bi) => {
+        const labels = labelsFor(b, bi);
+        return (
+          <section key={bi} className="rounded-2xl border border-border p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-semibold">{b.title}</h3>
+              {b.info && <span className="text-xs text-muted-foreground">{b.info}</span>}
             </div>
-          )}
 
-          {b.kind === "endurance" && b.intervals && (
-            <div className="mt-2 text-sm">
-              {b.machines && b.machines.length > 0 && (
-                <p>
-                  Á {[...new Set(b.machines)].map((m) => MACHINE_LABEL[m]).join(" og ")}, {b.rounds} hringir.
-                </p>
-              )}
-              <ul className="mt-1 grid grid-cols-3 gap-2 text-center text-xs">
-                {b.intervals.map((iv) => (
-                  <li key={iv.workSec} className="rounded-lg border border-border px-2 py-1.5">
-                    <div className="font-mono">{iv.workSec} sek</div>
-                    <div className="text-muted-foreground">{iv.target}</div>
-                  </li>
-                ))}
-              </ul>
-              {b.exercises.length > 0 && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {b.rounds} hringir. Ein æfing á hvert vinnubil, í þessari röð:
-                </p>
-              )}
-            </div>
-          )}
+            {b.base?.kind === "machine" && (
+              <p className="mt-2 text-sm">
+                <span className="mr-1.5 font-mono text-xs text-accent">Base</span>
+                <span className="font-medium">{MACHINE_LABEL[b.base.machine]}</span> · {b.base.target}
+              </p>
+            )}
+            {b.base?.kind === "exercise" && (
+              <ul className="mt-1">{exerciseRow(b.base.exercise, bi, null, "Base")}</ul>
+            )}
 
-          {b.exercises.length > 0 && (
-            <ul className="mt-1 divide-y divide-border">
-              {b.exercises.map((e, ei) => exerciseRow(e, bi, ei, b.kind === "endurance"))}
-            </ul>
-          )}
-          {b.restAfterSec > 0 && (
-            <p className="mt-2 text-xs text-muted-foreground">Hvíld {b.restAfterSec / 60} mín á eftir</p>
-          )}
-        </section>
-      ))}
+            {b.kind === "endurance" && b.intervals && (
+              <div className="mt-2 text-sm">
+                {b.machines && b.machines.length > 0 && (
+                  <p>
+                    Á {[...new Set(b.machines)].map((m) => MACHINE_LABEL[m]).join(" og ")}, {b.rounds} hringir.
+                  </p>
+                )}
+                <ul className="mt-1 grid grid-cols-3 gap-2 text-center text-xs">
+                  {b.intervals.map((iv) => (
+                    <li key={iv.workSec} className="rounded-lg border border-border px-2 py-1.5">
+                      <div className="font-mono">{iv.workSec} sek</div>
+                      <div className="text-muted-foreground">{iv.target}</div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {b.kind === "emom" ? (
+              <div className="mt-1 divide-y divide-border">
+                {emomStations(b).map((st, si) => {
+                  const start = (b.stations ?? []).slice(0, si).reduce((n, x) => n + x.count, 0);
+                  return (
+                    <div key={si} className="py-1">
+                      <div className="pt-1.5 text-xs text-muted-foreground">Mínúta {si + 1}</div>
+                      {st.exercises.length === 0 ? (
+                        <p className="py-2 text-sm">
+                          <span className="mr-1.5 font-mono text-xs text-accent">{si + 1}</span>
+                          {st.list[0]}
+                        </p>
+                      ) : (
+                        <ul>{st.exercises.map((e, k) => exerciseRow(e, bi, start + k, labels[start + k]))}</ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              b.exercises.length > 0 && (
+                <ul className="mt-1 divide-y divide-border">
+                  {b.exercises.map((e, ei) => exerciseRow(e, bi, ei, b.kind === "endurance" ? undefined : labels[ei]))}
+                </ul>
+              )
+            )}
+            {b.restAfterSec > 0 && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Hvíld {b.restAfterSec >= 60 ? `${b.restAfterSec / 60} mín` : `${b.restAfterSec} sek`} á eftir
+              </p>
+            )}
+          </section>
+        );
+      })}
 
       {error && <p className="text-sm text-red-400">{error}</p>}
 
@@ -830,7 +860,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
           >
             {busyKey === "another" ? "Augnablik …" : "Fá aðra æfingu"}
           </button>
-          {w.format === "wave" && (
+          {canLighter && (
             <button
               type="button"
               disabled={!req || pending}
@@ -852,7 +882,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
 
       {timerOpen && (
         <IntervalTimer
-          segments={buildTimeline(w, mode)}
+          segments={buildTimeline(w)}
           onClose={() => setTimerOpen(false)}
           onFinish={() => {
             setTimerOpen(false);
