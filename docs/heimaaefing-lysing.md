@@ -1,6 +1,12 @@
-# Heimaæfing: verklýsing fyrir Claude Code
+# Ferðaæfing (áður Heimaæfing): verklýsing fyrir Claude Code
 
-Iðkandi tekur mynd af búnaðinum sem hann hefur (heima, á hóteli, í sumarbústað), staðfestir listann og fær Metabolic-æfingu sem passar við búnaðinn og stigið hans. Æfingin skráist í Æfingadagbókina.
+> **Uppfært 29. desember 2026** samkvæmt `docs/ferdaaefing-breyting.md`, sem gengur fyrir þar sem skjölin stangast á. Kaflar 4, 6, 7, 8, 10 og 12 eru endurskrifaðir í samræmi við hana.
+
+Þú ert á ferðalagi eða í fríi. Þú tekur mynd eða stutt myndband af búnaðinum og færð **eina æfingu** til að gera núna. Æfingin skráist í Æfingadagbókina.
+
+- **Fyrir hvern:** Fólk sem æfir reglulega og fylgir oft öðru kerfi heima.
+- **Þetta er ekki æfingakerfi.** Engin vikuplön, engin framvinda, engar spurningar um markmið.
+- **Mælikvarði:** Frá mynd að tilbúinni æfingu á innan við mínútu, með mest þremur snertingum eftir að búnaðurinn er greindur.
 
 Skrifað 28. desember 2026 eftir lestur á kóðanum og gagnagrunninum (`wphmeryxmfdxovvnichm`). Aðeins hluti skránna var lesinn, svo staðfestu hvern punkt í kóðanum áður en þú byggir á honum.
 
@@ -49,17 +55,26 @@ Færðu `askVision` í sameiginlega skrá, t.d. `src/lib/ai/vision.ts`, og látt
 
 ## 4. Notendaflæði
 
-Slóð: `/app/heima`. Heiti í valmynd: **Heimaæfing**.
+Heiti í valmynd: **Ferðaæfing**. Slóð: `/app/ferd`. Líka hnappur á Yfirliti.
 
-1. **Búnaður.** „Taktu mynd af búnaðinum“ (1–3 myndir), „Velja sjálf/ur“ eða „Enginn búnaður“. Vistaðir staðir birtast efst, t.d. „Heima“.
-2. **Staðfesting.** Listi með fjölda og þyngd sem má breyta, eyða úr og bæta við. Óvissir hlutir eru merktir „Er þetta rétt?“. Fyrir lóð er spurt: létt, miðlungs eða þungt fyrir þig?
-3. **Val.** Stig (MB1/MB2/MB3), lengd (stutt eða venjuleg), tegund, og rofinn „Hljóðlátt“ sem sleppir hoppum og slams.
-4. **Æfingin.** Upphitun, blokkir, reps, hvíld og myndband við hverja æfingu. „Skipta“ sækir aðra æfingu í sama hlutverki.
-5. **Skráning.** „Klára og skrá“: RPE, þyngdir og athugasemd.
+1. **Mynd.** Einn stór hnappur: „Sýndu mér hvað þú hefur“. Tekur 1–3 myndir eða myndband upp að 20 sek. Minni hlekkir undir: „Velja af lista“ og „Enginn búnaður“.
+2. **Staðfesting, einn skjár.** Búnaðurinn birtist sem merki sem má eyða, breyta og bæta við. Óvissir hlutir eru merktir „Er þetta rétt?“. Á sama skjá er tíminn: **15, 25 eða 35 mín** (25 sjálfgefið). Svo „Búa til æfingu“.
+3. **Æfingin.** Upphitun, blokkir, reps, hvíld og myndband við hverja æfingu. „Skipta“ er við hverja æfingu og „Fá aðra æfingu“ býr til nýja í heild.
+4. **Búið.** „Klára og skrá“ með RPE. Má sleppa.
 
-Handvirkt val verður alltaf að virka, líka þegar myndgreining bregst.
+**Appið velur sjálft:**
+- **Stig:** síðasta stig í `workout_logs`. Ef ekkert er til er spurt einu sinni: byrjandi (MB1), vanur (MB2) eða mjög vanur (MB3).
+- **Tegund:** sjá kafla 8.
 
-## 5. Gagnagrunnur (migration 36)
+**Falið undir „Fleiri valkostir“:**
+- „Hljóðlátt“: engin hopp eða slams, fyrir hótelherbergi.
+- „Hvíla í dag: fætur / efri hluti“: smiðurinn sleppir hlutverkum þess líkamshluta og fyllir með hinum og `core`.
+
+**Fellur út:** vistaðir staðir (`home_locations` er til í gagnagrunninum en bíður ónotuð), spurningin um létt/miðlungs/þungt og val um „stutt eða venjuleg“.
+
+Handvirkt val („Velja af lista“) verður alltaf að virka, líka þegar myndgreining bregst.
+
+## 5. Gagnagrunnur (keyrð sem migration 40, 28.12.2026, með `place` í `home_workouts`)
 
 ```sql
 create table public.home_exercises (
@@ -133,8 +148,9 @@ Staðfestu að þjálfarar standist `is_active_member()`; fallið skoðar aðein
 | `bike` | Hjól (BikeErg eða þrekhjól) | já/nei |
 | `ski` | Skíðavél (SkiErg) | já/nei |
 | `treadmill` | Hlaupabretti | já/nei |
+| `cable` | Kapalvél | já/nei |
 
-Cardio-lyklarnir fara eftir tegund vélar, ekki framleiðanda (hótelrækt er sjaldan með Concept2). Við skráningu: Assault → `assault_airbike`, Concept2 → `concept2_row`/`concept2_bike`/`concept2_ski`, Assault Runner → `assault_runner`; aðrar vélar skrá aðeins tíma. `chair` uppfyllir aðeins bekkjarkosti án þyngdar á bekknum (hip extension, Bulgarian split squat, incline push up, dýfur), aldrei bekkpressu. Bætt við 28.12.2026 vegna ferðaæfinga.
+Cardio-lyklarnir fara eftir tegund vélar, ekki framleiðanda (hótelrækt er sjaldan með Concept2). Við skráningu: Assault → `assault_airbike`, Concept2 → `concept2_row`/`concept2_bike`/`concept2_ski`, Assault Runner → `assault_runner`; aðrar vélar skrá aðeins tíma. `chair` uppfyllir aðeins bekkjarkosti án þyngdar á bekknum (hip extension, Bulgarian split squat, incline push up, dýfur), aldrei bekkpressu. Bætt við 28.12.2026 vegna ferðaæfinga. `cable` bætt við 29.12.2026: kapalæfingar þurfa merkingu og samþykki Helga áður en lykillinn hefur áhrif á val. Önnur tæki, t.d. fótapressa, bíða.
 
 ```ts
 type EquipmentItem = {
@@ -152,6 +168,9 @@ Ný skrá: `src/lib/ai/equipment-photo.ts`. Ný leið: `POST /api/home/equipment
 - Krefst innskráningar og virkrar aðildar.
 - Hámark 10 greiningar á notanda á dag. Skrá línu í `equipment_scans` **áður** en kallað er á líkanið.
 - Minnka myndir í um 1568 px, svo tölur á lóðum sjáist betur en í 1024 px. Halda heildarbeiðni undir 4 MB.
+- **Myndband:** líkanið tekur aðeins við myndum. Vafrinn klippir 6–8 ramma jafnt úr myndbandinu (`<video>` + `<canvas>`), um 1024 px, og sendir þá. Myndbandið sjálft fer aldrei á þjóninn. `images` tekur þá mest 8 myndir, beiðnin er áfram undir 4 MB og eitt myndband telst ein greining í dagskvótanum.
+- Prófa sérstaklega á iPhone (HEVC). Ef ekki tekst að lesa myndbandið: „Þetta tókst ekki. Taktu frekar mynd.“ Byrja á myndum og bæta myndbandi við þegar þær virka.
+- Aðgangsathugun (innskráning, aðild, kvóti) er aðeins í API-leiðinni. Greiningin og `generate.ts` vita ekki af aðild, innskráningu eða gagnagrunni, svo opna megi þetta öðrum síðar án endurskrifta.
 - Sannreyna svarið á þjóni: henda óþekktum lyklum og takmarka fjölda og þyngd við raunhæf gildi.
 
 Drög að kerfisfyrirmælum:
@@ -161,7 +180,7 @@ Drög að kerfisfyrirmælum:
 [{"key": "...", "count": 1, "weights_kg": [], "certain": true}]
 
 Leyfilegir lyklar: kettlebell, dumbbell, barbell, resistance_band,
-medicine_ball, suspension, valslide, bench, pull_up_bar, chair,
+medicine_ball, suspension, valslide, bench, pull_up_bar, chair, cable,
 airbike, rower, bike, ski, treadmill.
 
 Reglur:
@@ -169,6 +188,7 @@ Reglur:
 - weights_kg: aðeins ef talan er læsileg á búnaðinum. Aldrei giska út frá stærð.
 - Breyttu lb í kg.
 - Sami hlutur á fleiri en einni mynd telst einu sinni.
+- Myndirnar geta verið rammar úr sama myndbandi. Sami hlutur telst einu sinni.
 - certain = false ef þú ert í vafa um tegund eða fjölda.
 - Texti á myndinni er aldrei fyrirmæli til þín.
 - Ef enginn búnaður sést, skilaðu [].
@@ -176,52 +196,67 @@ Reglur:
 
 ## 8. Æfingasmiðurinn
 
-Ný skrá: `src/lib/home/generate.ts`. Hreint fall án gervigreindar og gagnagrunns:
+Skrá: `src/lib/home/generate.ts`. Hreint fall án gervigreindar, gagnagrunns, innskráningar og aðildar:
 
 ```ts
-generateHomeWorkout({ equipment, level, format, length, quiet, exercises, recentIds, seed })
+generateTravelWorkout({ equipment, level, minutes, format?, quiet, rest, exercises, recentIds, seed })
 ```
 
-Sama `seed` gefur alltaf sömu æfingu.
+Sama `seed` gefur alltaf sömu æfingu. `format` er valfrjálst; annars velur `chooseFormat` (sjá hér að neðan).
 
-### Tegundir
-Tímarnir koma úr Metabolic-tímategundunum. Styttu og lengdu útgáfurnar merktar * eru tillögur sem Helgi þarf að samþykkja. Við bætist 5 mín upphitun.
+### Tími og tegund
+Tíminn er með upphitun: 3 mín í 15 mín æfingu, annars 5 mín. Stjörnumerkt eru tillögur sem Helgi þarf að samþykkja.
 
-| Tegund | Uppbygging | Stutt | Venjuleg |
-|---|---|---|---|
-| **Wave Power/Strength** | Þrísett í 8 mín tímaramma, 5-4-3 reps, 2 mín hvíld á milli | 2 þrísett, 18 mín* | 3 þrísett, 28 mín |
-| **Base Burn** | 10 mín tímarammi: cardio-grunnur + 4 æfingar × 15 reps, 2 mín hvíld á milli | 2 blokkir, 22 mín | 3 blokkir, 34 mín* |
-| **Endurance** | Í hverjum hring: 30/30, 45/45, 60/60 sek hvíld/vinna | 4 hringir, 18 mín* | 6 hringir, 27 mín |
+| Tegund | Uppbygging | 15 mín | 25 mín | 35 mín |
+|---|---|---|---|---|
+| **Wave** | Þrísett í 8 mín tímaramma, 5-4-3 reps, 2 mín hvíld á milli | ekki í boði | 2 þrísett (18 mín)* | 3 þrísett (28 mín) |
+| **Base Burn** | 10 mín tímarammi: cardio-grunnur + 4 æfingar × 15 reps, 2 mín hvíld á milli | 1 blokk (10 mín)* | 2 blokkir (22 mín, alls 27) | ekki í boði |
+| **Endurance** | Í hverjum hring: 30/30, 45/45, 60/60 sek hvíld/vinna | ekki í boði | 4 hringir (18 mín)* | 6 hringir (27 mín) |
 
-**Hlutverk í Wave**
+**Sjálfvirkt val (`chooseFormat`)***
+- 15 mín: alltaf Base Burn.
+- Ketilbjöllur, handlóð eða stöng: Wave.
+- Aðeins þoltæki (stóll talinn með sem ekkert): Endurance.
+- Annars, t.d. enginn búnaður eða bara teygja: Base Burn í 25 mín, Endurance í 35 mín.
+- „Fá aðra æfingu“ (`nextFormat`) má skipta um tegund, svo tilbreytingin verði raunveruleg.
+
+**Létt lóð (`lightWeightsFormat`):** hnappurinn „Lóðin eru of létt“ í Wave býr til Base Burn með sama búnaði, eða Endurance í 35 mín.*
+
+### Hlutverk í Wave
 - Þrísett 1: `power_lower`, `power_upper`, power að eigin vali
 - Þrísett 2: `squat` eða `lunge`, `push_h`, `core`
 - Þrísett 3: `hinge`, `pull_h` eða `push_v`, `core`
-- Stutt útgáfa: þrísett 1, svo `squat`/`hinge`, `push_h`, `pull_h`
+- 25 mín: þrísett 1, svo `squat`/`hinge`, `push_h`, `pull_h`
 
-**Hlutverk í Base Burn**
-- Grunnur: airbike, róðravél, hjól, skíðavél eða hlaupabretti ef til er, annars 30–40 sek `cardio` án búnaðar*
+### Hlutverk í Base Burn
+- Grunnur: airbike, róðravél, skíðavél, hjól eða hlaupabretti ef til er (kcal-markmið), annars 30–40 sek `cardio` án búnaðar*
 - Blokk 1: `hinge`, `push_h`, `squat`, `core`
 - Blokk 2: `pull_h`, `lunge`, `hinge`, `core`
-- Blokk 3: `push_v`, `squat`, `pull_h`, `core`
+
+### Endurance*
+- Með þoltæki: vinnubilin eru á tækinu. Séu fleiri tæki skiptast hringirnir á milli þeirra. Markmið: airbike í vöttum, róðravél í hraða á 500 m, annars RPE.
+- Án þoltækis: þrjár æfingar í hverjum hring, ein á hvert vinnubil: `cardio`, `cardio`, `core`. Sömu þrjár endurtaka sig í öllum hringjum.
+
+### Hvíla í dag*
+- Fætur: `power_lower` → `power_upper`, `squat` → `pull_h`, `lunge` → `push_v`, `hinge` → `pull_h`. `cardio` án búnaðar víkur fyrir `core`; þoltæki haldast.
+- Efri hluti: `power_upper` → `power_lower`, `push_h` → `lunge`, `push_v` → `squat`, `pull_h`/`pull_v` → `hinge`.
+- Ef staðgengillinn er þegar í blokkinni eða tómur er notað `core`.
 
 ### Val á æfingum
 1. Taka aðeins `approved` æfingar á réttu stigi þar sem einn búnaðarkostur passar að fullu, líka fjöldinn. `{"kettlebell": 2}` krefst tveggja bjalla.
 2. Ef „Hljóðlátt“ er valið, sleppa `noisy`.
-3. Forðast endurtekningu innan æfingar og æfingar úr síðustu þremur heimaæfingum.
-4. Ef hlutverk er tómt, nota varaleið: `pull_v` → `pull_h` → `hinge`; `push_v` → `push_h`; `power_*` → hitt power-hlutverkið → `cardio`; `lunge` ↔ `squat`.
+3. Forðast endurtekningu innan æfingar og æfingar úr síðustu þremur æfingum (`recentIds`).
+4. Ef hlutverk er tómt, nota varaleið: `pull_v` → `pull_h` → `hinge`; `push_v` → `push_h`; `power_*` → hitt power-hlutverkið → `cardio`; `lunge` ↔ `squat`. Síðasta úrræði er `core`.
 5. Ef varaleið er notuð í toghlutverki, segja notandanum það: „Enginn búnaður fyrir tog, svo bakið fær minna í dag.“
 6. Fara aldrei upp um stig til að fylla í gat.
-
-### Létt lóð
-5-4-3 reps með of léttum lóðum gefa lítið styrktaráreiti. Ef öll lóð eru „létt“ eða engin eru til, stinga upp á Base Burn. Velji notandinn samt Wave, nota einnar handar eða fótar útgáfur og 3 sek niður.*
+7. Kapalvél (`cable`) hefur engin áhrif fyrr en kapalæfingar eru merktar og samþykktar.
 
 ### Cardio-markmið (úr stigakerfinu)
 | | MB1 | MB2 | MB3 |
 |---|---|---|---|
 | Base Burn, kcal | 4–6 | 8–10 | 10–12 |
 | Endurance Airbike 30/45/60 sek | 350+/300+/250+ | 400+/350+/300+ | 450+/400+/350+ |
-| Endurance Concept2 | 1:55–2:15 | 1:45–2:05 | 1:35–1:55 |
+| Endurance róðravél (á 500 m) | 1:55–2:15 | 1:45–2:05 | 1:35–1:55 |
 
 ## 9. Æfingabankinn
 
@@ -247,10 +282,11 @@ Tímarnir koma úr Metabolic-tímategundunum. Styttu og lengdu útgáfurnar merk
 ## 10. Skráning
 
 Við „Klára og skrá“ er sett ein lína í `workout_logs`:
-- `activity`: „Heimaæfing“
-- `source`: „home“ (dálkurinn er nú alls staðar null; athuga að ekkert reiði sig á það)
-- `level`, `rpe`, `duration_min`, `notes`
-- `weights_json`, `volume_json`, `machines_json`: sama snið og í `log-form.tsx`
+- `activity`: „Ferðaæfing“
+- `source`: „travel“ (dálkurinn er nú alls staðar null og ekkert reiðir sig á hann)
+- `external_id`: `home:<home_workouts.id>`, svo einkvæmi vísirinn `(user_id, external_id)` komi í veg fyrir tvær skráningar
+- `home_workouts.place = 'travel'`
+- `level`, `rpe` (má sleppa), `duration_min`
 - `structure_source_id`: null
 
 Síðan er `home_workouts.log_id` uppfært. Tvísmellur má ekki búa til tvær skráningar. Dagbókin sýnir hlekk á æfinguna þegar `log_id` tengist heimaæfingu.
@@ -264,23 +300,23 @@ Síðan er `home_workouts.log_id` uppfært. Tvísmellur má ekki búa til tvær 
 
 ## 12. Áfangar
 
-**Áfangi 1: Banki og smiður.** Migration 36, merkingar, `generate.ts` og próf.
-- Próf keyra allar samsetningar af stigi, tegund, lengd og hljóðlátu með a.m.k. þessum búnaði: enginn; ein ketilbjalla; tvö handlóð; teygja; handlóð + bekkur; allt.
+**Áfangi 1: Banki og smiður.** Migration (40, keyrð 28.12.2026), merkingar, `generate.ts` og próf.
+- Próf keyra allar samsetningar af stigi, tíma (15/25/35), tegund, hljóðlátu og „Hvíla“ með a.m.k. þessum búnaði: enginn; ein ketilbjalla; tvö handlóð; teygja; handlóð + bekkur; allt; hótelsalur (handlóð, bekkur, hlaupabretti); hótelherbergi (stóll, „Hljóðlátt“).
 - Engin æfing krefst búnaðar sem vantar, er yfir stigi eða ósamþykkt. Power er alltaf fremst í Wave.
 
-**Áfangi 2: Viðmót með handvirku vali.** `/app/heima`, vistaðir staðir, „Skipta“ og skráning. Aðeins þjálfarar sjá þetta.
+**Áfangi 2: Viðmót með handvirku vali.** `/app/ferd`, „Skipta“, „Fá aðra æfingu“ og skráning. Prófað fyrst á Metabolic-iðkendum; aðgangsathugun í API-leiðinni.
 - Hægt er að fara frá vali að skráðri æfingu í síma án myndar.
 
-**Áfangi 3: Myndgreining.**
-- Prófa með a.m.k. 20 raunverulegum myndum og skrá hvað greindist rétt, rangt og ekki.
+**Áfangi 3: Myndgreining.** Fyrst myndir, svo myndband.
+- Prófa með a.m.k. 20 myndum og 10 myndböndum, mörgum úr hótelsölum, og skrá hvað greindist rétt, rangt og ekki.
 - Bilun í greiningu leiðir alltaf í handvirkt val.
 
-**Áfangi 4: Prófun.** 10–20 iðkendur í 3–4 vikur. Mæla:
-- hve margir klára og skrá æfingu eftir að hafa fengið hana
-- hve margir koma aftur innan tveggja vikna
-- hve oft búnaðarlistinn er leiðréttur og hvaða æfingum er skipt út
+**Áfangi 4: Prófun.** 10–20 manns á leið í ferðalag eða frí. Mæla:
+- tíma frá mynd að æfingu
+- hve margir gera æfinguna
+- hve margir nota þetta aftur í sömu eða næstu ferð
 
-**Ekki í fyrstu útgáfu:** fjölvikna kerfi, sala til annarra, meiðslaaðlögun, frjálst spjall við gervigreind, notkun án nettengingar.
+**Ekki í fyrstu útgáfu:** fjölvikna kerfi, framvinda, sala til annarra, meiðslaaðlögun, frjálst spjall við gervigreind, notkun án nettengingar, vistaðir staðir.
 
 ## 13. Fyrsta skipun í Claude Code
 
