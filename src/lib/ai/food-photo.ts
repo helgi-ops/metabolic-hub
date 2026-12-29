@@ -6,7 +6,7 @@
 // Estimates are approximate and meant to be reviewed/edited before saving.
 // ANTHROPIC_API_KEY is read from the environment and must never reach the client.
 
-import Anthropic from "@anthropic-ai/sdk";
+import { askVision } from "./vision";
 
 export type FoodEstimate = {
   name: string;
@@ -25,59 +25,11 @@ export type ProductEstimate = {
   serving_g: number | null;
 };
 
-type MediaType = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
-const ALLOWED: MediaType[] = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-];
-
 const numOr = (v: unknown, d = 0) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : d;
 };
 const round1 = (n: number) => Math.round(n * 10) / 10;
-
-// Run one vision request and return the assistant's text.
-async function askVision(
-  base64: string,
-  mediaType: string,
-  system: string,
-  userText: string,
-): Promise<string> {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    throw new Error("ANTHROPIC_API_KEY is not configured.");
-  }
-  const media: MediaType = ALLOWED.includes(mediaType as MediaType)
-    ? (mediaType as MediaType)
-    : "image/jpeg";
-
-  const client = new Anthropic();
-  const msg = await client.messages.create({
-    model: "claude-opus-4-8",
-    max_tokens: 700,
-    output_config: { effort: "low" },
-    system,
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "image",
-            source: { type: "base64", media_type: media, data: base64 },
-          },
-          { type: "text", text: userText },
-        ],
-      },
-    ],
-  });
-  return msg.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("")
-    .trim();
-}
 
 const MEAL_SYSTEM = `Þú metur næringu matar á ljósmynd fyrir matardagbók.
 Þú færð mynd af máltíð og átt að SUNDURLIÐA hana í einstaka rétti/matvæli sem sjást.
@@ -96,8 +48,7 @@ export async function estimateFoodItemsFromImage(
   mediaType: string,
 ): Promise<FoodEstimate[]> {
   const text = await askVision(
-    base64,
-    mediaType,
+    [{ base64, mediaType }],
     MEAL_SYSTEM,
     "Sundurliðaðu máltíðina á myndinni í einstaka rétti. Skilaðu aðeins JSON fylki.",
   );
@@ -144,8 +95,7 @@ export async function estimateProductFromImage(
   mediaType: string,
 ): Promise<ProductEstimate> {
   const text = await askVision(
-    base64,
-    mediaType,
+    [{ base64, mediaType }],
     PRODUCT_SYSTEM,
     "Lestu næringartöflu vörunnar og skilaðu næringu per 100 g. Skilaðu aðeins JSON.",
   );

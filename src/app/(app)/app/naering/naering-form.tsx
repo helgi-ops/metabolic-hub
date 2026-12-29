@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { CustomFood, RecentFood } from "./page";
 import { BarcodeScanner } from "./barcode-scanner";
 import { ADD_FOOD_EVENT, openAddFood, type AddFoodDetail } from "./add-food-events";
+import { fileToJpegBase64 } from "@/lib/image-resize";
 
 const MEALS: { value: string; label: string }[] = [
   { value: "breakfast", label: "Morgunmatur" },
@@ -194,32 +195,7 @@ export function NaeringForm({
   const [prodFat, setProdFat] = useState("");
 
   // Downscale an image file to keep the upload small, return base64 (no prefix).
-  function fileToBase64(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("read error"));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error("image error"));
-        img.onload = () => {
-          const max = 1024;
-          const scale = Math.min(1, max / Math.max(img.width, img.height));
-          const w = Math.round(img.width * scale);
-          const h = Math.round(img.height * scale);
-          const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return reject(new Error("canvas error"));
-          ctx.drawImage(img, 0, 0, w, h);
-          const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
-          resolve(dataUrl.split(",")[1] ?? "");
-        };
-        img.src = reader.result as string;
-      };
-      reader.readAsDataURL(file);
-    });
-  }
+  const fileToBase64 = (file: File) => fileToJpegBase64(file, 1024);
 
   async function onPhoto(file: File | null) {
     if (!file) return;

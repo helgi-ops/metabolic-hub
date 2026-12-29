@@ -64,6 +64,7 @@ async function requireAccess(): Promise<{ supabase: Supa; userId: string } | { e
 function cleanEquipment(raw: unknown): EquipmentItem[] {
   if (!Array.isArray(raw)) return [];
   const counts = new Map<EquipmentKey, number>();
+  const weights = new Map<EquipmentKey, number[]>();
   for (const it of raw.slice(0, 40)) {
     if (!it || typeof it !== "object") continue;
     const key = (it as { key?: unknown }).key;
@@ -72,8 +73,16 @@ function cleanEquipment(raw: unknown): EquipmentItem[] {
     if (!Number.isFinite(count) || count < 1) continue;
     const k = key as EquipmentKey;
     counts.set(k, Math.min(10, (counts.get(k) ?? 0) + Math.floor(count)));
+    const w = (it as { weights_kg?: unknown }).weights_kg;
+    if (Array.isArray(w)) {
+      const ok = w.map(Number).filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 200);
+      weights.set(k, [...(weights.get(k) ?? []), ...ok].slice(0, 10));
+    }
   }
-  return [...counts].map(([key, count]) => ({ key, count }));
+  return [...counts].map(([key, count]) => {
+    const w = weights.get(key);
+    return w && w.length ? { key, count, weights_kg: w } : { key, count };
+  });
 }
 
 function cleanRequest(r: TravelRequest): TravelRequest | null {

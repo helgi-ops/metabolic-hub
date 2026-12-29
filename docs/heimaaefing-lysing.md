@@ -60,6 +60,10 @@ Heiti í valmynd: **Ferðaæfing**. Slóð: `/app/ferd`. Líka hnappur á Yfirli
 1. **Mynd.** Einn stór hnappur: „Sýndu mér hvað þú hefur“. Tekur 1–3 myndir eða myndband upp að 20 sek. Minni hlekkir undir: „Velja af lista“ og „Enginn búnaður“.
 2. **Staðfesting, einn skjár.** Búnaðurinn birtist sem merki sem má eyða, breyta og bæta við. Óvissir hlutir eru merktir „Er þetta rétt?“. Á sama skjá er tíminn: **15, 25 eða 35 mín** (25 sjálfgefið). Svo „Búa til æfingu“.
 3. **Æfingin.** Upphitun, blokkir, reps, hvíld og myndband við hverja æfingu. „Skipta“ er við hverja æfingu og „Fá aðra æfingu“ býr til nýja í heild.
+   - **Uppsetning (ný, 29.12.2026):** „Endurtekningar“ eða „Á tíma“. Valið á staðfestingarskjánum og má skipta á æfingaskjánum án þess að búa til nýja æfingu.
+   - **Á tíma:** hver stöð er 30 sek vinna / 10 sek hvíld, í hring innan sama tímaramma (Wave: 3 stöðvar × 4 hringir = 8 mín; Base Burn: grunnur + 4 = 5 stöðvar × 3 hringir = 10 mín). Heildartíminn breytist því ekki. Æfing á hlið: 15 sek á hvora hlið. Endurance er alltaf á tíma.*
+   - **„Byrja með tímamæli“:** innbyggður interval-teljari svo ekki þurfi annað app. Stór niðurtalning, heiti æfingar, hringur x/y, „Næst: …“ í hvíld, píp á 3-2-1 og við skipti, titringur (Android), skjárinn helst vakandi (Wake Lock), hlé / fyrra / næsta. Í reps-leið telur hann niður hvern tímaramma og sýnir æfingalistann. Í lokin: „Klára og skrá“.
+   - Tímalínan er hreint fall í `src/lib/home/timeline.ts` (prófað í `tests/home/timeline.test.mjs`).
 4. **Búið.** „Klára og skrá“ með RPE. Má sleppa.
 
 **Appið velur sjálft:**
@@ -163,7 +167,7 @@ type EquipmentItem = {
 
 ## 7. Myndgreining
 
-Ný skrá: `src/lib/ai/equipment-photo.ts`. Ný leið: `POST /api/home/equipment` með `{ images: string[] }`, 1–3 myndir.
+Ný skrá: `src/lib/ai/equipment-photo.ts`. Ný leið: `POST /api/home/equipment` með `{ images: string[] }`, 1–3 myndir. **Byggt 29.12.2026:** `askVision` er nú í `src/lib/ai/vision.ts` (1–8 myndir, notað líka af matardagbókinni), svarið er hreinsað í `parseDetectedEquipment` í `generate.ts`, myndir minnkaðar í `src/lib/image-resize.ts` og rammar úr myndbandi í `src/lib/video-frames.ts` (6 rammar, 1280 px, heildarbeiðni undir 4,2 MB vegna 4,5 MB hámarks Vercel).
 
 - Krefst innskráningar og virkrar aðildar.
 - Hámark 10 greiningar á notanda á dag. Skrá línu í `equipment_scans` **áður** en kallað er á líkanið.
@@ -308,7 +312,7 @@ Síðan er `home_workouts.log_id` uppfært. Tvísmellur má ekki búa til tvær 
 **Áfangi 2: Viðmót með handvirku vali.** `/app/ferd`, „Skipta“, „Fá aðra æfingu“ og skráning. Prófað fyrst á Metabolic-iðkendum; aðgangsathugun í API-leiðinni.
 - Hægt er að fara frá vali að skráðri æfingu í síma án myndar.
 
-**Áfangi 3: Myndgreining.** Fyrst myndir, svo myndband.
+**Áfangi 3: Myndgreining.** Fyrst myndir, svo myndband. *Kóðinn fyrir bæði er kominn (29.12.2026); prófun á myndasafni og iPhone-myndböndum stendur eftir.*
 - Prófa með a.m.k. 20 myndum og 10 myndböndum, mörgum úr hótelsölum, og skrá hvað greindist rétt, rangt og ekki.
 - Bilun í greiningu leiðir alltaf í handvirkt val.
 

@@ -26,6 +26,15 @@ export type EquipmentItem = {
   weights_kg?: number[];
 };
 
+/** Búnaður sem myndgreining fann. Notandinn staðfestir alltaf áður en æfing er búin til. */
+export type DetectedItem = {
+  key: EquipmentKey;
+  count: number;
+  weights_kg: number[];
+  /** false ef líkanið var í vafa um tegund eða fjölda („Er þetta rétt?“). */
+  certain: boolean;
+};
+
 export type Level = "MB1" | "MB2" | "MB3";
 export type Format = "wave" | "base_burn" | "endurance";
 export type Minutes = 15 | 25 | 35;

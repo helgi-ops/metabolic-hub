@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import type {
+  DetectedItem,
   EquipmentKey,
   Format,
   Level,
@@ -19,6 +20,10 @@ import {
   type TravelRequest,
   type TravelResult,
 } from "./actions";
+import { IntervalTimer } from "./interval-timer";
+import { buildTimeline, timedLabel, TIMED_WORK_SEC, type SetMode } from "@/lib/home/timeline";
+import { fileToJpegBase64 } from "@/lib/image-resize";
+import { videoToJpegFrames } from "@/lib/video-frames";
 
 // ------------------------------------------------------------------ texti
 
@@ -161,12 +166,25 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
   const [video, setVideo] = useState<{ name: string; url: string } | null>(null);
   const [rpe, setRpe] = useState<number | null>(null);
 
+  // Myndgreining
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanNote, setScanNote] = useState<string | null>(null);
+  const [uncertain, setUncertain] = useState<Set<EquipmentKey>>(new Set());
+  const [weights, setWeights] = useState<Partial<Record<EquipmentKey, number[]>>>({});
+
+  // Reps eða tímasett sett + teljari
+  const [mode, setMode] = useState<SetMode>("reps");
+  const [timerOpen, setTimerOpen] = useState(false);
+
   const selected = (Object.entries(equipment) as [EquipmentKey, number][]).filter(([, n]) => n > 0);
 
   function request(): TravelRequest | null {
     if (!level) return null;
     return {
-      equipment: selected.map(([key, count]) => ({ key, count })),
+      equipment: selected.map(([key, count]) =>
+        weights[key]?.length ? { key, count, weights_kg: weights[key] } : { key, count },
+      ),
       level,
       minutes,
       quiet,
@@ -196,6 +214,66 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
     setEquipment((e) => ({ ...e, [key]: Math.max(0, Math.min(10, (e[key] ?? 0) + delta)) }));
   }
 
+  async function onFiles(list: FileList | null) {
+    const files = list ? Array.from(list) : [];
+    if (fileRef.current) fileRef.current.value = "";
+    if (files.length === 0) return;
+    setError(null);
+    setScanBusy(true);
+    try {
+      const vid = files.find((f) => f.type.startsWith("video/"));
+      const images = vid
+        ? await videoToJpegFrames(vid, 6)
+        : await Promise.all(
+            files
+              .filter((f) => f.type.startsWith("image/") || f.type === "")
+              .slice(0, 3)
+              .map((f) => fileToJpegBase64(f, 1568, 0.8)),
+          );
+      if (images.length === 0) throw new Error("Engin mynd fannst.");
+      const res = await fetch("/api/home/equipment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ images }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { items?: DetectedItem[]; error?: string };
+      if (!res.ok || !body.items) {
+        setError(body.error ?? "Þetta tókst ekki. Reyndu aftur eða veldu búnað af lista.");
+        return;
+      }
+      const eq: Partial<Record<EquipmentKey, number>> = {};
+      const w: Partial<Record<EquipmentKey, number[]>> = {};
+      const unsure = new Set<EquipmentKey>();
+      for (const it of body.items) {
+        eq[it.key] = it.count;
+        if (it.weights_kg.length) w[it.key] = it.weights_kg;
+        if (!it.certain) unsure.add(it.key);
+      }
+      setEquipment(eq);
+      setWeights(w);
+      setUncertain(unsure);
+      setScanNote(
+        body.items.length === 0
+          ? "Ég sá engan æfingabúnað. Bættu við af lista, eða haltu áfram með líkamsþyngd."
+          : "Þetta sá ég. Lagaðu ef eitthvað er rangt.",
+      );
+      setShowAdd(body.items.length === 0);
+      setStep("confirm");
+    } catch {
+      setError("Gat ekki lesið myndina. Reyndu aftur eða veldu búnað af lista.");
+    } finally {
+      setScanBusy(false);
+    }
+  }
+
+  function forget(key: EquipmentKey) {
+    setUncertain((u) => {
+      const n = new Set(u);
+      n.delete(key);
+      return n;
+    });
+  }
+
   function reset() {
     setResult(null);
     setRpe(null);
@@ -207,34 +285,63 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
   if (step === "start") {
     return (
       <div className="space-y-4">
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          className="hidden"
+          onChange={(e) => void onFiles(e.target.files)}
+        />
         <button
           type="button"
-          onClick={() => {
-            setShowAdd(true);
-            setStep("confirm");
-          }}
-          className="w-full rounded-2xl border border-accent bg-accent/15 px-5 py-6 text-left transition hover:bg-accent/25"
+          disabled={scanBusy}
+          onClick={() => fileRef.current?.click()}
+          className="w-full rounded-2xl border border-accent bg-accent/15 px-5 py-7 text-left transition hover:bg-accent/25 disabled:opacity-70"
         >
-          <span className="block text-lg font-bold">Velja búnað af lista</span>
+          <span className="block text-lg font-bold">
+            {scanBusy ? "Skoða búnaðinn …" : "📷 Sýndu mér hvað þú hefur"}
+          </span>
           <span className="mt-1 block text-sm text-muted-foreground">
-            Handlóð, bekkur, hlaupabretti, stóll … hvað sem þú hefur.
+            {scanBusy
+              ? "Þetta tekur nokkrar sekúndur."
+              : "Taktu 1–3 myndir eða stutt myndband af búnaðinum. Myndirnar eru ekki vistaðar."}
           </span>
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setEquipment({});
-            setShowAdd(false);
-            setStep("confirm");
-          }}
-          className="w-full rounded-2xl border border-border px-5 py-4 text-left transition hover:border-accent"
-        >
-          <span className="block font-semibold">Enginn búnaður</span>
-          <span className="mt-0.5 block text-sm text-muted-foreground">Bara þú og gólfið.</span>
-        </button>
+        {error && <p className="text-sm text-red-400">{error}</p>}
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <button
+            type="button"
+            disabled={scanBusy}
+            onClick={() => {
+              setUncertain(new Set());
+              setScanNote(null);
+              setShowAdd(true);
+              setStep("confirm");
+            }}
+            className="text-accent hover:underline"
+          >
+            Velja af lista
+          </button>
+          <button
+            type="button"
+            disabled={scanBusy}
+            onClick={() => {
+              setEquipment({});
+              setWeights({});
+              setUncertain(new Set());
+              setScanNote(null);
+              setShowAdd(false);
+              setStep("confirm");
+            }}
+            className="text-accent hover:underline"
+          >
+            Enginn búnaður
+          </button>
+        </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
           Hættu ef þú finnur verk. Ef þú ert með meiðsli, talaðu við þjálfara eða heilbrigðisstarfsmann áður en
-          þú byrjar. Myndgreining á búnaði kemur fljótlega.
+          þú byrjar.
         </p>
       </div>
     );
@@ -256,6 +363,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
               {showAdd ? "Loka lista" : "+ Bæta við"}
             </button>
           </div>
+          {scanNote && <p className="mb-2 text-sm text-muted-foreground">{scanNote}</p>}
           {selected.length === 0 ? (
             <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
               Enginn búnaður. Æfingin notar líkamsþyngd.
@@ -264,12 +372,31 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
             <ul className="flex flex-wrap gap-2">
               {selected.map(([key, n]) => {
                 const item = ITEMS.get(key);
+                const unsure = uncertain.has(key);
+                const kg = weights[key];
                 return (
                   <li
                     key={key}
-                    className="flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 py-1 pr-1 pl-3 text-sm"
+                    className={`flex flex-wrap items-center gap-1.5 rounded-full border py-1 pr-1 pl-3 text-sm ${
+                      unsure ? "border-amber-400/70 bg-amber-400/10" : "border-accent/50 bg-accent/10"
+                    }`}
                   >
-                    <span>{item?.label ?? key}</span>
+                    <span>
+                      {item?.label ?? key}
+                      {kg?.length ? (
+                        <span className="text-muted-foreground"> · {kg.map((n) => String(n).replace(".", ",")).join("/")} kg</span>
+                      ) : null}
+                    </span>
+                    {unsure && (
+                      <button
+                        type="button"
+                        onClick={() => forget(key)}
+                        className="rounded-full border border-amber-400/70 px-2 py-0.5 text-xs"
+                        title="Já, þetta er rétt"
+                      >
+                        Er þetta rétt? ✓
+                      </button>
+                    )}
                     {item?.counted && (
                       <span className="flex items-center gap-1">
                         <button
@@ -294,7 +421,10 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
                     <button
                       type="button"
                       aria-label={`Fjarlægja ${item?.label ?? key}`}
-                      onClick={() => setEquipment((e) => ({ ...e, [key]: 0 }))}
+                      onClick={() => {
+                        setEquipment((e) => ({ ...e, [key]: 0 }));
+                        forget(key);
+                      }}
                       className="h-6 w-6 rounded-full text-muted-foreground hover:text-foreground"
                     >
                       ✕
@@ -311,7 +441,14 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
                   <div className="mb-1.5 text-xs tracking-wide text-muted-foreground uppercase">{g.title}</div>
                   <div className="flex flex-wrap gap-2">
                     {g.items.map((i) => (
-                      <Chip key={i.key} active={!!equipment[i.key]} onClick={() => toggleItem(i.key)}>
+                      <Chip
+                        key={i.key}
+                        active={!!equipment[i.key]}
+                        onClick={() => {
+                          toggleItem(i.key);
+                          forget(i.key);
+                        }}
+                      >
                         {i.label}
                       </Chip>
                     ))}
@@ -333,6 +470,23 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
               { value: 35, label: "35 mín" },
             ]}
           />
+        </section>
+
+        <section>
+          <h2 className="mb-2 text-sm font-semibold">Uppsetning</h2>
+          <Segmented<SetMode>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "reps", label: "Endurtekningar" },
+              { value: "timed", label: "Á tíma" },
+            ]}
+          />
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {mode === "timed"
+              ? `Hver æfing í ${TIMED_WORK_SEC} sek. Tímamælir með hljóði leiðir þig í gegn.`
+              : "Ákveðinn fjöldi endurtekninga. Tímamælir telur niður hvern tímaramma."}
+          </p>
         </section>
 
         {!initialLevel && (
@@ -499,8 +653,13 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
 
   // ---------------------------------------------------------------- 3. æfingin
   const needsAnchor = selected.some(([k]) => k === "resistance_band" || k === "suspension");
+  const timed = mode === "timed";
 
-  function exerciseRow(e: WorkoutExercise, bi: number, ei: number | null) {
+  function exerciseRow(e: WorkoutExercise, bi: number, ei: number | null, isEndurance = false) {
+    return exerciseRowInner(e, bi, ei, timed && !isEndurance);
+  }
+
+  function exerciseRowInner(e: WorkoutExercise, bi: number, ei: number | null, timed: boolean) {
     const url = e.videoId ? result!.videos[e.videoId] : undefined;
     const key = `${bi}:${ei}`;
     return (
@@ -508,8 +667,9 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
         <div className="min-w-0">
           <div className="font-medium">{e.name}</div>
           <div className="text-xs text-muted-foreground">
-            {e.reps}
-            {e.perSide ? " · á hvora hlið" : ""}
+            {timed
+              ? `${TIMED_WORK_SEC} sek${e.perSide ? ` · ${TIMED_WORK_SEC / 2} sek á hvora hlið` : ""}`
+              : `${e.reps}${e.perSide ? " · á hvora hlið" : ""}`}
           </div>
           {e.cue && <div className="mt-1 text-xs text-muted-foreground">{e.cue}</div>}
         </div>
@@ -549,6 +709,26 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
         </span>
       </header>
 
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <Segmented<SetMode>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "reps", label: "Endurtekningar" },
+              { value: "timed", label: "Á tíma" },
+            ]}
+          />
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => setTimerOpen(true)}
+        className="w-full rounded-xl bg-accent px-4 py-3.5 text-lg font-semibold text-accent-foreground hover:opacity-90"
+      >
+        ▶ Byrja með tímamæli
+      </button>
+
       {w.notices.length > 0 && (
         <ul className="space-y-1 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm">
           {w.notices.map((n) => (
@@ -577,20 +757,22 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-semibold">{b.title}</h3>
             <span className="text-xs text-muted-foreground">
-              {b.kind === "triset" && `${b.minutes} mín tímarammi · 5-4-3 reps`}
-              {b.kind === "base_burn" && `${b.minutes} mín tímarammi · 15 reps`}
+              {b.kind !== "endurance" && timed && `${b.minutes} mín · ${timedLabel(b)}`}
+              {b.kind === "triset" && !timed && `${b.minutes} mín tímarammi · 5-4-3 reps`}
+              {b.kind === "base_burn" && !timed && `${b.minutes} mín tímarammi · 15 reps`}
               {b.kind === "endurance" && "30/30 · 45/45 · 60/60 sek hvíld/vinna"}
             </span>
           </div>
 
           {b.base?.kind === "machine" && (
             <p className="mt-2 text-sm">
-              Grunnur: <span className="font-medium">{MACHINE_LABEL[b.base.machine]}</span> · {b.base.target}
+              Grunnur: <span className="font-medium">{MACHINE_LABEL[b.base.machine]}</span> ·{" "}
+              {timed ? `${TIMED_WORK_SEC} sek, hratt tempó` : b.base.target}
             </p>
           )}
           {b.base?.kind === "exercise" && (
             <div className="mt-1">
-              <div className="text-xs text-muted-foreground">Grunnur · {b.base.target}</div>
+              <div className="text-xs text-muted-foreground">Grunnur{timed ? "" : ` · ${b.base.target}`}</div>
               <ul>{exerciseRow(b.base.exercise, bi, null)}</ul>
             </div>
           )}
@@ -619,7 +801,9 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
           )}
 
           {b.exercises.length > 0 && (
-            <ul className="mt-1 divide-y divide-border">{b.exercises.map((e, ei) => exerciseRow(e, bi, ei))}</ul>
+            <ul className="mt-1 divide-y divide-border">
+              {b.exercises.map((e, ei) => exerciseRow(e, bi, ei, b.kind === "endurance"))}
+            </ul>
           )}
           {b.restAfterSec > 0 && (
             <p className="mt-2 text-xs text-muted-foreground">Hvíld {b.restAfterSec / 60} mín á eftir</p>
@@ -633,7 +817,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
         <button
           type="button"
           onClick={() => setStep("finish")}
-          className="w-full rounded-xl bg-accent px-4 py-3 font-semibold text-accent-foreground hover:opacity-90"
+          className="w-full rounded-xl border border-accent px-4 py-3 font-semibold text-foreground hover:bg-accent/10"
         >
           Klára og skrá
         </button>
@@ -665,6 +849,18 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
           Breyta búnaði eða tíma
         </button>
       </div>
+
+      {timerOpen && (
+        <IntervalTimer
+          segments={buildTimeline(w, mode)}
+          onClose={() => setTimerOpen(false)}
+          onFinish={() => {
+            setTimerOpen(false);
+            setStep("finish");
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      )}
 
       {video && (
         <div

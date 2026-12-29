@@ -1,0 +1,287 @@
+"use client";
+
+// Ferðaæfing: innbyggður interval-teljari svo ekki þurfi annað app.
+// Tímalínan kemur úr src/lib/home/timeline.ts. Tíminn er reiknaður út frá
+// klukkunni (ekki talningu), svo hann skekkist ekki þótt síminn hægi á síðunni.
+
+import { useEffect, useRef, useState } from "react";
+import { totalSeconds, type Segment } from "@/lib/home/timeline";
+
+type Props = {
+  segments: Segment[];
+  onClose: () => void;
+  onFinish: () => void;
+};
+
+function mmss(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+const TONE: Record<Segment["kind"], string> = {
+  warmup: "bg-muted",
+  work: "bg-accent/25",
+  cap: "bg-accent/25",
+  rest: "bg-sky-500/15",
+  block_rest: "bg-sky-500/15",
+};
+
+const LABEL: Record<Segment["kind"], string> = {
+  warmup: "Upphitun",
+  work: "Vinna",
+  cap: "Tímarammi",
+  rest: "Hvíld",
+  block_rest: "Hvíld",
+};
+
+export function IntervalTimer({ segments, onClose, onFinish }: Props) {
+  const [index, setIndex] = useState(0);
+  const [left, setLeft] = useState(segments[0]?.seconds * 1000 || 0);
+  const [running, setRunning] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [sound, setSound] = useState(true);
+
+  const indexRef = useRef(0);
+  const endRef = useRef(0);
+  const leftRef = useRef(left);
+  const beepRef = useRef("");
+  const soundRef = useRef(true);
+  const audioRef = useRef<AudioContext | null>(null);
+  const lockRef = useRef<WakeLockSentinel | null>(null);
+
+  const total = totalSeconds(segments) * 1000;
+  const doneBefore = segments.slice(0, index).reduce((n, s) => n + s.seconds * 1000, 0);
+  const seg = segments[index];
+  const elapsed = doneBefore + (seg ? seg.seconds * 1000 - left : 0);
+
+  // ------------------------------------------------------------ hljóð, titringur, skjár
+  function tone(freq: number, dur: number) {
+    const ctx = audioRef.current;
+    if (!ctx || !soundRef.current) return;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.value = freq;
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.35, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  function cue(s: Segment | undefined) {
+    if (!s) return;
+    const work = s.kind === "work" || s.kind === "cap";
+    tone(work ? 880 : 520, 0.45);
+    if (soundRef.current) navigator.vibrate?.(work ? [180, 80, 180] : 250);
+  }
+
+  async function lockScreen() {
+    try {
+      lockRef.current = (await navigator.wakeLock?.request("screen")) ?? null;
+    } catch {
+      lockRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && running) void lockScreen();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [running]);
+
+  useEffect(
+    () => () => {
+      void lockRef.current?.release().catch(() => undefined);
+      void audioRef.current?.close().catch(() => undefined);
+    },
+    [],
+  );
+
+  // ------------------------------------------------------------ klukkan
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => {
+      let rem = endRef.current - Date.now();
+      let i = indexRef.current;
+      while (rem <= 0) {
+        i += 1;
+        if (i >= segments.length) {
+          setRunning(false);
+          setFinished(true);
+          setLeft(0);
+          tone(660, 0.25);
+          setTimeout(() => tone(880, 0.25), 280);
+          setTimeout(() => tone(1100, 0.6), 560);
+          void lockRef.current?.release().catch(() => undefined);
+          return;
+        }
+        endRef.current += segments[i].seconds * 1000;
+        rem = endRef.current - Date.now();
+        indexRef.current = i;
+        setIndex(i);
+        cue(segments[i]);
+      }
+      const sec = Math.ceil(rem / 1000);
+      const key = `${i}:${sec}`;
+      if (sec >= 1 && sec <= 3 && beepRef.current !== key) {
+        beepRef.current = key;
+        tone(660, 0.12);
+      }
+      leftRef.current = rem;
+      setLeft(rem);
+    }, 200);
+    return () => clearInterval(t);
+    // tone/cue lesa aðeins refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, segments]);
+
+  // ------------------------------------------------------------ stjórnun
+  function start() {
+    if (!audioRef.current) {
+      const AC =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AC) audioRef.current = new AC();
+    }
+    void audioRef.current?.resume();
+    void lockScreen();
+    endRef.current = Date.now() + leftRef.current;
+    if (!started) cue(segments[indexRef.current]);
+    setStarted(true);
+    setRunning(true);
+  }
+
+  function pause() {
+    leftRef.current = Math.max(0, endRef.current - Date.now());
+    setLeft(leftRef.current);
+    setRunning(false);
+  }
+
+  function jump(to: number) {
+    if (to < 0 || to >= segments.length) return;
+    const ms = segments[to].seconds * 1000;
+    indexRef.current = to;
+    leftRef.current = ms;
+    endRef.current = Date.now() + ms;
+    setIndex(to);
+    setLeft(ms);
+    setFinished(false);
+  }
+
+  function toggleSound() {
+    soundRef.current = !soundRef.current;
+    setSound(soundRef.current);
+  }
+
+  const next = segments[index + 1];
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+      <div className={`flex flex-1 flex-col ${finished ? "bg-accent/15" : seg ? TONE[seg.kind] : ""}`}>
+        {/* Efsta lína */}
+        <div className="flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-2 text-sm">
+          <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-muted-foreground hover:text-foreground">
+            ✕ Loka
+          </button>
+          <span className="font-mono text-xs text-muted-foreground">
+            {mmss(elapsed)} / {mmss(total)}
+          </span>
+          <button
+            type="button"
+            onClick={toggleSound}
+            className="rounded-lg px-2 py-1 text-muted-foreground hover:text-foreground"
+            aria-label={sound ? "Slökkva á hljóði" : "Kveikja á hljóði"}
+          >
+            {sound ? "🔊" : "🔇"}
+          </button>
+        </div>
+        <div className="mx-4 h-1.5 overflow-hidden rounded-full bg-border">
+          <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.min(100, (elapsed / total) * 100)}%` }} />
+        </div>
+
+        {/* Miðja */}
+        {finished ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+            <div className="text-4xl font-bold">Æfingu lokið!</div>
+            <p className="text-muted-foreground">Vel gert. Skráðu æfinguna í dagbókina.</p>
+            <button
+              type="button"
+              onClick={onFinish}
+              className="mt-2 rounded-xl bg-accent px-6 py-3 font-semibold text-accent-foreground hover:opacity-90"
+            >
+              Klára og skrá
+            </button>
+          </div>
+        ) : seg ? (
+          <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+            <div className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
+              {LABEL[seg.kind]}
+              {seg.blockTitle ? ` · ${seg.blockTitle}` : ""}
+              {seg.round && seg.rounds ? ` · hringur ${seg.round}/${seg.rounds}` : ""}
+            </div>
+            <div className="mt-3 text-3xl leading-tight font-bold sm:text-4xl">{seg.title}</div>
+            {seg.detail && <div className="mt-1 text-lg text-muted-foreground">{seg.detail}</div>}
+            <div className="my-6 font-mono text-[6rem] leading-none font-bold tabular-nums sm:text-[8rem]">
+              {mmss(left)}
+            </div>
+            {seg.list && seg.list.length > 0 && (
+              <ul className="w-full max-w-md space-y-1.5 text-left text-base">
+                {seg.list.map((t) => (
+                  <li key={t} className="rounded-lg border border-border bg-background/60 px-3 py-2">
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(seg.next || next) && (seg.kind === "rest" || seg.kind === "block_rest" || seg.kind === "warmup") && (
+              <div className="mt-4 text-sm text-muted-foreground">
+                Næst: <span className="font-medium text-foreground">{seg.next ?? next?.title}</span>
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {/* Takkar */}
+        {!finished && (
+          <div className="grid grid-cols-[1fr_2fr_1fr] items-center gap-3 px-4 pt-2 pb-[max(env(safe-area-inset-bottom),1.25rem)]">
+            <button
+              type="button"
+              onClick={() => jump(index - 1)}
+              disabled={index === 0}
+              className="rounded-xl border border-border py-3 text-sm disabled:opacity-40"
+            >
+              ⏮ Fyrra
+            </button>
+            {running ? (
+              <button type="button" onClick={pause} className="rounded-xl border border-border bg-background py-4 text-lg font-semibold">
+                ❚❚ Hlé
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={start}
+                className="rounded-xl bg-accent py-4 text-lg font-semibold text-accent-foreground hover:opacity-90"
+              >
+                ▶ {started ? "Halda áfram" : "Byrja"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => jump(index + 1)}
+              disabled={index >= segments.length - 1}
+              className="rounded-xl border border-border py-3 text-sm disabled:opacity-40"
+            >
+              Næsta ⏭
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

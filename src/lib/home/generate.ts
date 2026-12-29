@@ -6,6 +6,7 @@
 
 import type {
   CardioBase,
+  DetectedItem,
   CardioMachine,
   EquipmentItem,
   EquipmentKey,
@@ -588,4 +589,46 @@ export function swapExercise(
 /** Er hlutverkið power? (Prófin nota þetta til að staðfesta röðina.) */
 export function isPowerRole(role: Role): boolean {
   return POWER_ROLES.has(role);
+}
+
+// ------------------------------------------------------------------ myndgreining
+
+/**
+ * Hreinsar svar líkansins (kafli 7): aðeins þekktir lyklar, fjöldi 1–10,
+ * þyngdir 0,5–200 kg, sami lykill sameinaður. Ólæsilegt svar → tómur listi.
+ */
+export function parseDetectedEquipment(text: string): DetectedItem[] {
+  const start = text.indexOf("[");
+  const end = text.lastIndexOf("]");
+  if (start === -1 || end <= start) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(raw)) return [];
+  const byKey = new Map<EquipmentKey, DetectedItem>();
+  for (const it of raw.slice(0, 40)) {
+    if (!it || typeof it !== "object") continue;
+    const o = it as Record<string, unknown>;
+    const key = o.key;
+    if (typeof key !== "string" || !EQUIPMENT_KEYS.includes(key as EquipmentKey)) continue;
+    const n = Math.floor(Number(o.count ?? 1));
+    const count = Number.isFinite(n) ? Math.min(10, Math.max(1, n)) : 1;
+    const weights = (Array.isArray(o.weights_kg) ? o.weights_kg : [])
+      .map((w) => Math.round(Number(w) * 10) / 10)
+      .filter((w) => Number.isFinite(w) && w >= 0.5 && w <= 200)
+      .slice(0, 10);
+    const certain = o.certain === true;
+    const prev = byKey.get(key as EquipmentKey);
+    if (prev) {
+      prev.count = Math.min(10, prev.count + count);
+      prev.weights_kg = [...prev.weights_kg, ...weights].slice(0, 10);
+      prev.certain = prev.certain && certain;
+    } else {
+      byKey.set(key as EquipmentKey, { key: key as EquipmentKey, count, weights_kg: weights, certain });
+    }
+  }
+  return [...byKey.values()];
 }
