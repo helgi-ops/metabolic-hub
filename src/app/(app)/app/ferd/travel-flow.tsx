@@ -1,0 +1,695 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import type {
+  EquipmentKey,
+  Format,
+  Level,
+  Minutes,
+  RestArea,
+  WorkoutExercise,
+} from "@/lib/home/types";
+import {
+  anotherTravelWorkout,
+  createTravelWorkout,
+  lighterTravelWorkout,
+  logTravelWorkout,
+  swapTravelExercise,
+  type TravelRequest,
+  type TravelResult,
+} from "./actions";
+
+// ------------------------------------------------------------------ texti
+
+type Item = { key: EquipmentKey; label: string; counted?: boolean };
+
+const GROUPS: { title: string; items: Item[] }[] = [
+  {
+    title: "Lóð",
+    items: [
+      { key: "dumbbell", label: "Handlóð", counted: true },
+      { key: "kettlebell", label: "Ketilbjalla", counted: true },
+      { key: "medicine_ball", label: "Þyngdarbolti", counted: true },
+      { key: "barbell", label: "Stöng" },
+    ],
+  },
+  {
+    title: "Annað",
+    items: [
+      { key: "bench", label: "Bekkur" },
+      { key: "chair", label: "Stóll / rúm" },
+      { key: "resistance_band", label: "Teygja", counted: true },
+      { key: "suspension", label: "Jungle Gym / TRX" },
+      { key: "pull_up_bar", label: "Upphífingastöng" },
+      { key: "valslide", label: "Valslide" },
+      { key: "cable", label: "Kapalvél" },
+    ],
+  },
+  {
+    title: "Þoltæki",
+    items: [
+      { key: "treadmill", label: "Hlaupabretti" },
+      { key: "bike", label: "Hjól" },
+      { key: "rower", label: "Róðravél" },
+      { key: "airbike", label: "Airbike" },
+      { key: "ski", label: "Skíðavél" },
+    ],
+  },
+];
+const ITEMS = new Map(GROUPS.flatMap((g) => g.items).map((i) => [i.key, i]));
+
+const FORMAT_LABEL: Record<Format, string> = {
+  wave: "Wave Power/Strength",
+  base_burn: "Base Burn",
+  endurance: "Endurance",
+};
+
+const MACHINE_LABEL: Record<string, string> = {
+  airbike: "Airbike",
+  rower: "Róðravél",
+  ski: "Skíðavél",
+  bike: "Hjól",
+  treadmill: "Hlaupabretti",
+};
+
+const LEVEL_CHOICES: { level: Level; label: string }[] = [
+  { level: "MB1", label: "Byrjandi" },
+  { level: "MB2", label: "Vön/vanur" },
+  { level: "MB3", label: "Mjög vön/vanur" },
+];
+
+function localDate(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// ------------------------------------------------------------------ smáhlutar
+
+function Chip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1.5 text-sm transition ${
+        active
+          ? "border-accent bg-accent/15 text-foreground"
+          : "border-border text-muted-foreground hover:text-foreground"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Segmented<T extends string | number>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T | null;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => (
+        <button
+          key={String(o.value)}
+          type="button"
+          onClick={() => onChange(o.value)}
+          className={`rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
+            value === o.value
+              ? "border-accent bg-accent/15 text-foreground"
+              : "border-border text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ aðalhluti
+
+type Step = "start" | "confirm" | "workout" | "finish" | "done";
+
+export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
+  const [step, setStep] = useState<Step>("start");
+  const [equipment, setEquipment] = useState<Partial<Record<EquipmentKey, number>>>({});
+  const [minutes, setMinutes] = useState<Minutes>(25);
+  const [quiet, setQuiet] = useState(false);
+  const [rest, setRest] = useState<RestArea | null>(null);
+  const [level, setLevel] = useState<Level | null>(initialLevel);
+  const [showMore, setShowMore] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
+
+  const [result, setResult] = useState<Extract<TravelResult, { ok: true }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [video, setVideo] = useState<{ name: string; url: string } | null>(null);
+  const [rpe, setRpe] = useState<number | null>(null);
+
+  const selected = (Object.entries(equipment) as [EquipmentKey, number][]).filter(([, n]) => n > 0);
+
+  function request(): TravelRequest | null {
+    if (!level) return null;
+    return {
+      equipment: selected.map(([key, count]) => ({ key, count })),
+      level,
+      minutes,
+      quiet,
+      rest,
+    };
+  }
+
+  function run(key: string, fn: () => Promise<TravelResult>) {
+    setError(null);
+    setBusyKey(key);
+    startTransition(async () => {
+      const r = await fn();
+      setBusyKey(null);
+      if (r.ok) {
+        setResult(r);
+        setStep("workout");
+        if (key !== "swap") window.scrollTo({ top: 0, behavior: "smooth" });
+      } else setError(r.message);
+    });
+  }
+
+  function toggleItem(key: EquipmentKey) {
+    setEquipment((e) => ({ ...e, [key]: e[key] ? 0 : ITEMS.get(key)?.counted ? 2 : 1 }));
+  }
+
+  function changeCount(key: EquipmentKey, delta: number) {
+    setEquipment((e) => ({ ...e, [key]: Math.max(0, Math.min(10, (e[key] ?? 0) + delta)) }));
+  }
+
+  function reset() {
+    setResult(null);
+    setRpe(null);
+    setError(null);
+    setStep("confirm");
+  }
+
+  // ---------------------------------------------------------------- 1. byrjun
+  if (step === "start") {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => {
+            setShowAdd(true);
+            setStep("confirm");
+          }}
+          className="w-full rounded-2xl border border-accent bg-accent/15 px-5 py-6 text-left transition hover:bg-accent/25"
+        >
+          <span className="block text-lg font-bold">Velja búnað af lista</span>
+          <span className="mt-1 block text-sm text-muted-foreground">
+            Handlóð, bekkur, hlaupabretti, stóll … hvað sem þú hefur.
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEquipment({});
+            setShowAdd(false);
+            setStep("confirm");
+          }}
+          className="w-full rounded-2xl border border-border px-5 py-4 text-left transition hover:border-accent"
+        >
+          <span className="block font-semibold">Enginn búnaður</span>
+          <span className="mt-0.5 block text-sm text-muted-foreground">Bara þú og gólfið.</span>
+        </button>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Hættu ef þú finnur verk. Ef þú ert með meiðsli, talaðu við þjálfara eða heilbrigðisstarfsmann áður en
+          þú byrjar. Myndgreining á búnaði kemur fljótlega.
+        </p>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------- 2. staðfesting
+  if (step === "confirm") {
+    const req = request();
+    return (
+      <div className="space-y-6">
+        <section>
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Búnaðurinn þinn</h2>
+            <button
+              type="button"
+              onClick={() => setShowAdd((s) => !s)}
+              className="text-sm text-accent hover:underline"
+            >
+              {showAdd ? "Loka lista" : "+ Bæta við"}
+            </button>
+          </div>
+          {selected.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+              Enginn búnaður. Æfingin notar líkamsþyngd.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-2">
+              {selected.map(([key, n]) => {
+                const item = ITEMS.get(key);
+                return (
+                  <li
+                    key={key}
+                    className="flex items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 py-1 pr-1 pl-3 text-sm"
+                  >
+                    <span>{item?.label ?? key}</span>
+                    {item?.counted && (
+                      <span className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Færri"
+                          onClick={() => changeCount(key, -1)}
+                          className="h-6 w-6 rounded-full border border-border text-xs"
+                        >
+                          −
+                        </button>
+                        <span className="w-4 text-center font-mono text-xs">{n}</span>
+                        <button
+                          type="button"
+                          aria-label="Fleiri"
+                          onClick={() => changeCount(key, 1)}
+                          className="h-6 w-6 rounded-full border border-border text-xs"
+                        >
+                          +
+                        </button>
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Fjarlægja ${item?.label ?? key}`}
+                      onClick={() => setEquipment((e) => ({ ...e, [key]: 0 }))}
+                      className="h-6 w-6 rounded-full text-muted-foreground hover:text-foreground"
+                    >
+                      ✕
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {showAdd && (
+            <div className="mt-3 space-y-3 rounded-2xl border border-border bg-muted p-4">
+              {GROUPS.map((g) => (
+                <div key={g.title}>
+                  <div className="mb-1.5 text-xs tracking-wide text-muted-foreground uppercase">{g.title}</div>
+                  <div className="flex flex-wrap gap-2">
+                    {g.items.map((i) => (
+                      <Chip key={i.key} active={!!equipment[i.key]} onClick={() => toggleItem(i.key)}>
+                        {i.label}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h2 className="mb-2 text-sm font-semibold">Tími</h2>
+          <Segmented<Minutes>
+            value={minutes}
+            onChange={setMinutes}
+            options={[
+              { value: 15, label: "15 mín" },
+              { value: 25, label: "25 mín" },
+              { value: 35, label: "35 mín" },
+            ]}
+          />
+        </section>
+
+        {!initialLevel && (
+          <section>
+            <h2 className="mb-2 text-sm font-semibold">Hversu vön/vanur ertu?</h2>
+            <Segmented<Level>
+              value={level}
+              onChange={setLevel}
+              options={LEVEL_CHOICES.map((c) => ({ value: c.level, label: c.label }))}
+            />
+          </section>
+        )}
+
+        <section>
+          <button
+            type="button"
+            onClick={() => setShowMore((s) => !s)}
+            className="text-sm text-muted-foreground hover:text-foreground"
+          >
+            {showMore ? "▾" : "▸"} Fleiri valkostir
+          </button>
+          {showMore && (
+            <div className="mt-3 space-y-4 rounded-2xl border border-border p-4">
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={quiet}
+                  onChange={(e) => setQuiet(e.target.checked)}
+                  className="mt-1 h-4 w-4 accent-accent"
+                />
+                <span>
+                  <span className="block text-sm font-medium">Hljóðlátt</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Engin hopp eða slams, t.d. á hótelherbergi.
+                  </span>
+                </span>
+              </label>
+              <div>
+                <div className="mb-1.5 text-sm font-medium">Hvíla í dag</div>
+                <Segmented<"none" | RestArea>
+                  value={rest ?? "none"}
+                  onChange={(v) => setRest(v === "none" ? null : v)}
+                  options={[
+                    { value: "none", label: "Ekkert" },
+                    { value: "legs", label: "Fætur" },
+                    { value: "upper", label: "Efri hluta" },
+                  ]}
+                />
+              </div>
+              {initialLevel && (
+                <div>
+                  <div className="mb-1.5 text-sm font-medium">Stig</div>
+                  <Segmented<Level>
+                    value={level}
+                    onChange={setLevel}
+                    options={(["MB1", "MB2", "MB3"] as Level[]).map((l) => ({ value: l, label: l }))}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {error && <p className="text-sm text-red-400">{error}</p>}
+
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={() => setStep("start")}
+            className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground hover:text-foreground"
+          >
+            Til baka
+          </button>
+          <button
+            type="button"
+            disabled={!req || pending}
+            onClick={() => req && run("create", () => createTravelWorkout(req))}
+            className="flex-1 rounded-xl bg-accent px-4 py-3 font-semibold text-accent-foreground hover:opacity-90 transition disabled:opacity-50"
+          >
+            {busyKey === "create" ? "Bý til æfingu …" : "Búa til æfingu"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!result) return null;
+  const w = result.workout;
+  const req = request();
+
+  // ---------------------------------------------------------------- 4–5. skráning
+  if (step === "finish" || step === "done") {
+    return (
+      <div className="space-y-5">
+        {step === "done" ? (
+          <div className="rounded-2xl border border-accent/40 bg-accent/10 p-5">
+            <div className="text-lg font-bold">Vel gert! Æfingin er skráð.</div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {FORMAT_LABEL[w.format]} · {w.totalMin} mín er komin í Æfingadagbókina.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Link href="/app/log" className="rounded-xl border border-border px-4 py-2 text-sm hover:border-accent">
+                Opna dagbók
+              </Link>
+              <button
+                type="button"
+                onClick={reset}
+                className="rounded-xl border border-border px-4 py-2 text-sm hover:border-accent"
+              >
+                Ný æfing
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div>
+              <h2 className="text-lg font-bold">Hversu erfitt var þetta?</h2>
+              <p className="text-sm text-muted-foreground">RPE 1–10. Má sleppa.</p>
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setRpe(rpe === n ? null : n)}
+                  className={`rounded-xl border py-3 font-mono text-sm transition ${
+                    rpe === n ? "border-accent bg-accent/15" : "border-border text-muted-foreground"
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            {error && <p className="text-sm text-red-400">{error}</p>}
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setStep("workout")}
+                className="rounded-xl border border-border px-4 py-3 text-sm text-muted-foreground hover:text-foreground"
+              >
+                Til baka
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  setError(null);
+                  startTransition(async () => {
+                    const r = await logTravelWorkout(result.id, rpe, localDate());
+                    if (r.ok) setStep("done");
+                    else setError(r.message);
+                  });
+                }}
+                className="flex-1 rounded-xl bg-accent px-4 py-3 font-semibold text-accent-foreground hover:opacity-90 transition disabled:opacity-50"
+              >
+                {pending ? "Skrái …" : "Skrá æfinguna"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------- 3. æfingin
+  const needsAnchor = selected.some(([k]) => k === "resistance_band" || k === "suspension");
+
+  function exerciseRow(e: WorkoutExercise, bi: number, ei: number | null) {
+    const url = e.videoId ? result!.videos[e.videoId] : undefined;
+    const key = `${bi}:${ei}`;
+    return (
+      <li key={`${e.exerciseId}-${key}`} className="flex items-start justify-between gap-3 py-2.5">
+        <div className="min-w-0">
+          <div className="font-medium">{e.name}</div>
+          <div className="text-xs text-muted-foreground">
+            {e.reps}
+            {e.perSide ? " · á hvora hlið" : ""}
+          </div>
+          {e.cue && <div className="mt-1 text-xs text-muted-foreground">{e.cue}</div>}
+        </div>
+        <div className="flex shrink-0 gap-1.5">
+          {url && (
+            <button
+              type="button"
+              onClick={() => setVideo({ name: e.name, url })}
+              className="rounded-lg border border-border px-2.5 py-1 text-xs hover:border-accent"
+              aria-label={`Myndband: ${e.name}`}
+            >
+              ▶
+            </button>
+          )}
+          {ei != null && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => run("swap", () => swapTravelExercise(result!.id, bi, ei))}
+              className="rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+            >
+              {busyKey === "swap" ? "…" : "Skipta"}
+            </button>
+          )}
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xl font-bold">{FORMAT_LABEL[w.format]}</h2>
+        <span className="text-sm text-muted-foreground">
+          {w.totalMin} mín · {w.level}
+          {w.quiet ? " · hljóðlátt" : ""}
+        </span>
+      </header>
+
+      {w.notices.length > 0 && (
+        <ul className="space-y-1 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm">
+          {w.notices.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+      {needsAnchor && (
+        <p className="rounded-xl border border-border px-4 py-3 text-xs text-muted-foreground">
+          Festu teygjuna eða JG/TRX á örugga festingu, t.d. lokaða hurð sem opnast frá þér. Aldrei á
+          húsgögn sem geta færst.
+        </p>
+      )}
+
+      <section className="rounded-2xl border border-border bg-muted p-4">
+        <div className="text-xs tracking-wide text-muted-foreground uppercase">Upphitun · {w.warmupMin} mín</div>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+          {w.warmup.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      </section>
+
+      {w.blocks.map((b, bi) => (
+        <section key={bi} className="rounded-2xl border border-border p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold">{b.title}</h3>
+            <span className="text-xs text-muted-foreground">
+              {b.kind === "triset" && `${b.minutes} mín tímarammi · 5-4-3 reps`}
+              {b.kind === "base_burn" && `${b.minutes} mín tímarammi · 15 reps`}
+              {b.kind === "endurance" && "30/30 · 45/45 · 60/60 sek hvíld/vinna"}
+            </span>
+          </div>
+
+          {b.base?.kind === "machine" && (
+            <p className="mt-2 text-sm">
+              Grunnur: <span className="font-medium">{MACHINE_LABEL[b.base.machine]}</span> · {b.base.target}
+            </p>
+          )}
+          {b.base?.kind === "exercise" && (
+            <div className="mt-1">
+              <div className="text-xs text-muted-foreground">Grunnur · {b.base.target}</div>
+              <ul>{exerciseRow(b.base.exercise, bi, null)}</ul>
+            </div>
+          )}
+
+          {b.kind === "endurance" && b.intervals && (
+            <div className="mt-2 text-sm">
+              {b.machines && b.machines.length > 0 && (
+                <p>
+                  Á {[...new Set(b.machines)].map((m) => MACHINE_LABEL[m]).join(" og ")}, {b.rounds} hringir.
+                </p>
+              )}
+              <ul className="mt-1 grid grid-cols-3 gap-2 text-center text-xs">
+                {b.intervals.map((iv) => (
+                  <li key={iv.workSec} className="rounded-lg border border-border px-2 py-1.5">
+                    <div className="font-mono">{iv.workSec} sek</div>
+                    <div className="text-muted-foreground">{iv.target}</div>
+                  </li>
+                ))}
+              </ul>
+              {b.exercises.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {b.rounds} hringir. Ein æfing á hvert vinnubil, í þessari röð:
+                </p>
+              )}
+            </div>
+          )}
+
+          {b.exercises.length > 0 && (
+            <ul className="mt-1 divide-y divide-border">{b.exercises.map((e, ei) => exerciseRow(e, bi, ei))}</ul>
+          )}
+          {b.restAfterSec > 0 && (
+            <p className="mt-2 text-xs text-muted-foreground">Hvíld {b.restAfterSec / 60} mín á eftir</p>
+          )}
+        </section>
+      ))}
+
+      {error && <p className="text-sm text-red-400">{error}</p>}
+
+      <div className="space-y-3">
+        <button
+          type="button"
+          onClick={() => setStep("finish")}
+          className="w-full rounded-xl bg-accent px-4 py-3 font-semibold text-accent-foreground hover:opacity-90"
+        >
+          Klára og skrá
+        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            disabled={!req || pending}
+            onClick={() => req && run("another", () => anotherTravelWorkout(req, w.format))}
+            className="flex-1 rounded-xl border border-border px-4 py-2.5 text-sm hover:border-accent disabled:opacity-50"
+          >
+            {busyKey === "another" ? "Augnablik …" : "Fá aðra æfingu"}
+          </button>
+          {w.format === "wave" && (
+            <button
+              type="button"
+              disabled={!req || pending}
+              onClick={() => req && run("lighter", () => lighterTravelWorkout(req))}
+              className="flex-1 rounded-xl border border-border px-4 py-2.5 text-sm hover:border-accent disabled:opacity-50"
+            >
+              {busyKey === "lighter" ? "Augnablik …" : "Lóðin eru of létt"}
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={reset}
+          className="w-full text-sm text-muted-foreground hover:text-foreground"
+        >
+          Breyta búnaði eða tíma
+        </button>
+      </div>
+
+      {video && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setVideo(null)}
+        >
+          <div className="w-full max-w-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="font-semibold text-white">{video.name}</h2>
+              <button onClick={() => setVideo(null)} className="text-sm text-white/70 hover:text-white">
+                Loka ✕
+              </button>
+            </div>
+            <div className="aspect-video w-full overflow-hidden rounded-lg bg-black">
+              <iframe
+                src={video.url}
+                title={video.name}
+                allow="autoplay; fullscreen; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

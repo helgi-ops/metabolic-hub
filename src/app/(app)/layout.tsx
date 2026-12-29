@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "./app-shell";
+import { canUseTravel } from "@/lib/home/access";
 
 export default async function AppLayout({
   children,
@@ -18,7 +19,7 @@ export default async function AppLayout({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("full_name, role, status, can_build_programs, station:stations(name)")
+    .select("full_name, role, status, can_build_programs, can_use_travel, station:stations(name)")
     .eq("id", user.id)
     .single();
 
@@ -70,6 +71,7 @@ export default async function AppLayout({
   const navItems = [
     { href: "/app", label: "Yfirlit" },
     ...(isStaff ? [{ href: "/app/programs", label: "Æfingaplön" }] : []),
+    ...(canUseTravel(profile) ? [{ href: "/app/ferd", label: "Ferðaæfing" }] : []),
     { href: "/app/videos", label: "Æfingabanki" },
     { href: "/app/personal-bests", label: "Mín met" },
     { href: "/app/log", label: "Æfingadagbók" },

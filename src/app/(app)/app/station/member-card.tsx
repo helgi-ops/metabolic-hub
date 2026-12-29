@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { MemberActions } from "./member-actions";
 import { ProgramBuilderToggle } from "./program-builder-toggle";
 import { NutritionCoachingToggle } from "./nutrition-coaching-toggle";
+import { TravelAccessToggle } from "./travel-access-toggle";
 
 const CATEGORY_LABEL: Record<string, string> = {
   strength: "Strength",
@@ -31,6 +32,7 @@ type Member = {
   status: string;
   can_build_programs: boolean | null;
   nutrition_coaching: boolean | null;
+  can_use_travel: boolean | null;
 };
 
 type Risk = "none" | "warn" | "at";
@@ -197,6 +199,10 @@ export function MemberCard({
           <NutritionCoachingToggle
             memberId={member.id}
             enabled={!!member.nutrition_coaching}
+          />
+          <TravelAccessToggle
+            memberId={member.id}
+            enabled={!!member.can_use_travel}
           />
           <MemberActions
             memberId={member.id}

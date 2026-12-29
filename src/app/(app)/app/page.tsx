@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { canUseTravel } from "@/lib/home/access";
 import { currentWeekStreak, lastWeekRange, weekKey } from "@/lib/streak";
 import { CATEGORY_COLOR, CATEGORY_LABEL } from "@/lib/programs/ui";
 import { WeeklyRecap } from "./weekly-recap";
@@ -84,7 +85,7 @@ export default async function DashboardPage() {
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("full_name, role, can_build_programs")
+      .select("full_name, role, status, can_build_programs, can_use_travel")
       .eq("id", user.id)
       .single(),
     supabase
@@ -273,6 +274,9 @@ export default async function DashboardPage() {
       title: "Akademía",
       sub: enrollmentCount ? "Halda áfram" : "Skoða námskeið",
     },
+    ...(canUseTravel(profile)
+      ? [{ href: "/app/ferd", title: "Ferðaæfing", sub: "Æfing hvar sem er" }]
+      : []),
     ...(isStaff || canBuildPrograms
       ? [{ href: "/app/programs", title: "Æfingaplön", sub: currentCycleWeek ?? "Vikur og safn" }]
       : []),
