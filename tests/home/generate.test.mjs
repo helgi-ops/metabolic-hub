@@ -142,7 +142,7 @@ test("allar samsetningar: búnaður, stig, samþykki, hljóð, hvíld og röð",
         assert.equal(n, b.exercises.length, `${where}: stöðvar og æfingar passa ekki`);
         assert.equal(b.minutes, (b.stations ?? []).length * b.rounds, `${where}: On The Min tími`);
       }
-      if (b.kind === "duplus") assert.ok(b.exercises.every((e) => e.reps === "3-6-12-24"), `${where}: Duplus reps`);
+      if (b.kind === "duplus") assert.ok(b.exercises.every((e) => e.reps === "3-6-12-24" || /sek/.test(e.reps)), `${where}: Duplus reps`);
       if (b.kind === "timed") {
         assert.equal(b.exercises.length, 1, `${where}: Timed ein æfing á blokk`);
         assert.deepEqual([b.rounds, b.intervals[0].workSec, b.intervals[0].restSec], [4, 20, 10], `${where}: Timed 20/10 × 4`);
@@ -290,8 +290,9 @@ test("nafn eftir búnaði: KB ↔ DB", () => {
 // ------------------------------------------------------------------ varaleiðir og skilaboð
 
 test("tog án búnaðar: varaleið og skilaboð til notandans", () => {
-  // 25 mín Wave biður um pull_h; án búnaðar er ekkert tog í bankanum.
-  const w = generateTravelWorkout({ equipment: [], level: "MB2", minutes: 25, format: "wave", quiet: false, exercises: BANK, seed: "p" });
+  // 25 mín Wave biður um pull_h. Bankinn án togæfinga sem þurfa engan búnað:
+  const noPull = BANK.filter((e) => !(e.role.startsWith("pull") && e.equipment_options.some((o) => Object.keys(o).length === 0)));
+  const w = generateTravelWorkout({ equipment: [], level: "MB2", minutes: 25, format: "wave", quiet: false, exercises: noPull, seed: "p" });
   const pullSlot = w.blocks[1].exercises.find((e) => e.requestedRole === "pull_h");
   assert.ok(pullSlot, "tog-sæti vantar");
   assert.notEqual(pullSlot.role, "pull_h");
@@ -299,6 +300,10 @@ test("tog án búnaðar: varaleið og skilaboð til notandans", () => {
   // Með teygju er tog til og engin skilaboð.
   const band = generateTravelWorkout({ equipment: EQUIPMENT.teygja, level: "MB2", minutes: 25, format: "wave", quiet: false, exercises: BANK, seed: "p" });
   assert.ok(!band.notices.includes(PULL_NOTICE));
+  // Með öllum bankanum fylla T/Y-axlalyftur togið án búnaðar.
+  const full = generateTravelWorkout({ equipment: [], level: "MB2", minutes: 25, format: "wave", quiet: false, exercises: BANK, seed: "p" });
+  assert.equal(full.blocks[1].exercises.find((e) => e.requestedRole === "pull_h")?.role, "pull_h");
+  assert.ok(!full.notices.includes(PULL_NOTICE));
 });
 
 test("„Hvíla efri hluta“ gefur ekki tog-skilaboð (það er val, ekki skortur)", () => {
@@ -406,11 +411,28 @@ test("Wave: bylgjur úr æfingablöðunum, mismunandi milli æfinga", () => {
     const seen = new Set();
     for (let i = 0; i < 80; i++) {
       const w = generateTravelWorkout({ equipment: EQUIPMENT["tvö handlóð"], level, minutes: 35, format: "wave", quiet: false, exercises: BANK, seed: `w${i}` });
-      const reps = w.blocks.map((b) => b.exercises[0]?.reps);
+      const reps = w.blocks.map((b) => b.exercises.find((e) => !/sek/.test(e.reps))?.reps);
       assert.ok(WAVE_SCHEMES[level].some((sc) => sc.every((r, k) => r === reps[k])), `${level}: ${reps}`);
-      for (const b of w.blocks) assert.ok(b.exercises.every((e) => e.reps === b.exercises[0].reps));
+      for (const b of w.blocks) assert.ok(b.exercises.every((e) => e.reps === b.exercises[0].reps || /sek/.test(e.reps)));
       seen.add(reps.join("|"));
     }
     assert.equal(seen.size, WAVE_SCHEMES[level].length, `${level}: aðeins ${seen.size} bylgjur`);
   }
+});
+
+test("lóðaæfing gengur framar æfingu án búnaðar (Goblet Squat með handlóði, ekki Air Squat)", () => {
+  for (const seed of SEEDS) {
+    const w = generateTravelWorkout({ equipment: [{ key: "dumbbell", count: 2 }], level: "MB2", minutes: 35, format: "on_the_min", quiet: false, exercises: BANK, seed });
+    for (const e of workoutExercises(w))
+      if (["squat", "lunge", "hinge", "push_h", "push_v", "pull_h"].includes(e.role))
+        assert.ok(Object.keys(e.uses).length > 0, `${seed}: ${e.name} notar ekki lóðin`);
+  }
+});
+
+test("haldæfingar eru í sekúndum", () => {
+  for (const seed of SEEDS)
+    for (const f of ["wave", "base_burn", "density"]) {
+      const w = generateTravelWorkout({ equipment: [], level: "MB1", minutes: 25, format: f, quiet: true, exercises: BANK, seed });
+      for (const e of workoutExercises(w)) if (e.name === "Plank" || e.name === "Side Plank") assert.match(e.reps, /sek/);
+    }
 });

@@ -343,3 +343,9 @@ Skrifaðu migration-skrána en keyrðu hana ekki á gagnagrunninn fyrr en ég
 samþykki. Gerðu líka CSV-tillögu að merkingu á æfingunum í exercise_videos
 fyrir mig til að fara yfir. Ekki snúa þér að viðmótinu strax.
 ```
+
+### Yfirferð „?“ línanna (29.12.2026)
+- Helgi fól mér ákvörðunina: 42 já, 18 nei (2.0-tvítekningar, tvítekin heiti, stöng sem þarf rekka, þolvélar sem appið notar sjálfkrafa). 180 samþykktar æfingar.
+- T/Y-axlalyftur eru án búnaðar (sést á myndbandinu): fyrsta lárétta togið án búnaðar. „Teygju“-axlapressurnar reyndust handlóðaútgáfur (tvítekningar).
+- Æfingar sem Metabolic á ekki myndband af fengu stutt YouTube-myndbönd (aðallega OPEX Exercise Library), geymd í `exercise_videos` með `vimeo_id = 'youtube:<id>'` og youtube-nocookie embed. Allar 180 hafa myndband.
+- Val: lóðaæfing með hlutlausu heiti (Goblet Squat) gengur framar æfingu án búnaðar þegar lóð eru til. Haldæfingar (Plank 30 sek, Side Plank 20 sek) eru í sekúndum.

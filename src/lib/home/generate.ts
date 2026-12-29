@@ -442,12 +442,27 @@ class Picker {
       const native = candidates.filter((e) => fits(e.equipment_options[0] ?? {}, this.counts));
       // Í styrktarhlutverkum með lóð: helst æfing sem notar búnaðinn (floor
       // press frekar en armbeygjur), eins og á æfingablöðum Metabolic.
-      const loaded =
-        STRENGTH_ROLES.has(role) && hasLoad(this.counts)
-          ? native.filter((e) => Object.keys(e.equipment_options[0] ?? {}).length > 0)
-          : [];
+      // Lóðaæfing skráð með öðrum búnaði fyrst (Goblet Squat: ketilbjalla) gengur
+      // samt framar æfingu án búnaðar (Air Squat)…
+      const strength = STRENGTH_ROLES.has(role) && hasLoad(this.counts);
+      // …en aðeins ef heitið passar búnaðinum (ekki „KB …“ með handlóði).
+      const usesGear = (e: HomeExercise) => {
+        const opt = matchingOption(e, this.counts) ?? {};
+        return Object.keys(opt).length > 0 && !displayName(e.name, opt).videoNote;
+      };
+      const loaded = strength ? native.filter((e) => Object.keys(e.equipment_options[0] ?? {}).length > 0) : [];
+      const loadedAny = strength ? candidates.filter(usesGear) : [];
       const fresh = (list: HomeExercise[]) => list.filter((e) => !this.recent.has(e.id));
-      const tiers = [fresh(loaded), loaded, fresh(native), native, fresh(candidates), candidates];
+      const tiers = [
+        fresh(loaded),
+        loaded,
+        fresh(loadedAny),
+        loadedAny,
+        fresh(native),
+        native,
+        fresh(candidates),
+        candidates,
+      ];
       const ex = pick(this.rng, tiers.find((t) => t.length > 0) as HomeExercise[]);
       this.used.add(ex.id);
       if (PULL_ROLES.has(target) && !PULL_ROLES.has(role)) this.pullFallback = true;
@@ -483,6 +498,15 @@ export function displayName(name: string, uses: EquipmentOption): { name: string
   return { name };
 }
 
+/**
+ * Haldæfingar (kyrrstaða) eru gefnar í sekúndum, ekki reps, nema
+ * uppsetningin sé þegar á tíma (t.d. Timed 20/10).
+ */
+const HOLD_TIME: Record<string, string> = {
+  Plank: "30 sek",
+  "Side Plank": "20 sek",
+};
+
 function toWorkoutExercise(
   ex: HomeExercise,
   requestedRole: Role,
@@ -496,7 +520,7 @@ function toWorkoutExercise(
     name: shown.name,
     role: ex.role,
     requestedRole,
-    reps,
+    reps: HOLD_TIME[ex.name] && !/sek|mín/.test(reps) ? HOLD_TIME[ex.name] : reps,
     perSide: ex.per_side,
     cue: ex.cue,
     videoId: ex.video_id,
