@@ -34,6 +34,8 @@ export type TravelRequest = {
   rest: RestArea | null;
   /** „Blanda“, „Endurtekningar“ eða „Á tíma“. */
   style?: Style;
+  /** „Velja sjálf/ur“: uppsetningin sem iðkandinn valdi. */
+  format?: Format;
 };
 
 export type TravelResult =
@@ -110,6 +112,7 @@ function cleanRequest(r: TravelRequest): TravelRequest | null {
     quiet: r.quiet === true,
     rest,
     style: STYLES.includes(r.style as Style) ? r.style : "mix",
+    format: FORMATS.includes(r.format as Format) ? r.format : undefined,
   };
 }
 
@@ -216,15 +219,19 @@ async function create(req: TravelRequest, format: Format | undefined): Promise<T
 
 // ------------------------------------------------------------------ aðgerðir
 
-/** „Búa til æfingu“: tegund valin sjálfkrafa eftir búnaði og tíma. */
+/** „Búa til æfingu“: valin uppsetning, annars sjálfvirkt eftir búnaði og tíma. */
 export async function createTravelWorkout(req: TravelRequest): Promise<TravelResult> {
-  return create(req, undefined);
+  const input = cleanRequest(req);
+  if (!input) return { ok: false, message: "Ógilt val. Reyndu aftur." };
+  return create(input, input.format);
 }
 
 /** „Fá aðra æfingu“: ný æfing, helst af annarri tegund. */
 export async function anotherTravelWorkout(req: TravelRequest, current: Format): Promise<TravelResult> {
   const input = cleanRequest(req);
   if (!input || !FORMATS.includes(current)) return { ok: false, message: "Ógilt val. Reyndu aftur." };
+  // Valdi iðkandinn uppsetningu: sama uppsetning, nýjar æfingar.
+  if (input.format) return create(input, input.format);
   return create(input, nextFormat(current, input.equipment, input.minutes, input.style, crypto.randomUUID()));
 }
 

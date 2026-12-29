@@ -230,7 +230,7 @@ Helgi: „kerfið þarf að þekkja tímasettinn, on the min, density, duplus, o
 - Aðeins þoltæki (stóll talinn sem ekkert): Endurance, Base Burn eða On The Min.
 - Annars (líkamsþyngd, teygja, JG …): Base Burn, On The Min, Density, Duplus, Timed eða Endurance.
 - Valið er slembið (eftir seed) úr því sem passar tímanum, og helst ekki sama uppsetning og í síðustu tveimur æfingum.
-- **„Uppsetning“ á staðfestingarskjánum:** „Blanda“ (sjálfgefið), „Endurtekningar“ (Wave, Base, Density, Duplus) eða „Á tíma“ (On The Min, Timed, Endurance). Innbyggði teljarinn fylgir uppsetningunni sjálfri; tilbúna 30/10-reglan frá 29.12. er horfin.
+- **„Uppsetning“ á staðfestingarskjánum:** „Blanda“ (sjálfgefið), „Endurtekningar“ (Wave, Base, Density, Duplus), „Á tíma“ (On The Min, Timed, Endurance) eða **„Velja sjálf/ur“** (bætt við 29.12.2026 að ósk Helga): allar átta uppsetningarnar birtast, þær sem passa ekki búnaði eða tíma gráar með ástæðu, hver með stuttri lýsingu og „Hvernig?“ (skref fyrir skref, `src/lib/home/structures.ts`). „Aðrar æfingar“ heldur valinni uppsetningu. Við æfinguna: „Hvernig virkar …?“. Innbyggði teljarinn fylgir uppsetningunni sjálfri; tilbúna 30/10-reglan frá 29.12. er horfin.
 - „Fá aðra æfingu“ (`nextFormat`) velur aðra uppsetningu sem passar.
 
 **Létt lóð (`lightWeightsFormat`):** „Lóðin eru of létt“ (í Wave, On The Min og Base Strength) býr til Density (fleiri reps), eða Timed ef „Á tíma“ er valið.*

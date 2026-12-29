@@ -23,6 +23,7 @@ import {
   matchingOption,
   nextFormat,
   PULL_NOTICE,
+  structureName,
   swapExercise,
   workoutExercises,
 } from "../../src/lib/home/generate.ts";
@@ -149,6 +150,7 @@ test("allar samsetningar: búnaður, stig, samþykki, hljóð, hvíld og röð",
       if (w.format === "base_strength") assert.equal(b.base?.kind, "exercise", `${where}: Base Strength án grunns`);
     }
     assert.ok(w.name && w.description, `${where}: heiti eða lýsing vantar`);
+    assert.equal(w.name, structureName(w.format, input.equipment, input.quiet), `${where}: heiti á valskjá passar ekki`);
 
     // On The Min Strength: power aðeins á fyrstu stöð (power alltaf fyrst).
     if (w.name === "On The Min Strength" && w.blocks[0].stations) {
@@ -380,4 +382,20 @@ test("yfirlit: hlutverk sem fundu enga æfingu (samþykkt eingöngu / með „?�
     t.diagnostic(`${labelText}: ${gaps.size} tegundir gata`);
     for (const [k, v] of [...gaps].sort()) t.diagnostic(`  ${k} (${v}×)`);
   }
+});
+
+test("útskýring er til fyrir hverja uppsetningu", async () => {
+  const { STRUCTURE_GUIDE } = await import("../../src/lib/home/structures.ts");
+  for (const f of formatsFor(35).concat(formatsFor(15), formatsFor(25))) {
+    assert.ok(STRUCTURE_GUIDE[f]?.tagline && STRUCTURE_GUIDE[f].how.length >= 3, f);
+  }
+});
+
+test("valin uppsetning er notuð þegar hún passar", () => {
+  for (const m of MINUTES)
+    for (const eq of Object.values(EQUIPMENT))
+      for (const f of eligibleFormats(eq, m)) {
+        const w = generateTravelWorkout({ equipment: eq, level: "MB2", minutes: m, format: f, quiet: false, exercises: BANK, seed: "p" });
+        assert.equal(w.format, f);
+      }
 });

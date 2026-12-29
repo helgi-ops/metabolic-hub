@@ -24,6 +24,8 @@ import {
 } from "./actions";
 import { IntervalTimer } from "./interval-timer";
 import { buildTimeline, emomStations } from "@/lib/home/timeline";
+import { eligibleFormats, formatsFor, structureName } from "@/lib/home/generate";
+import { STRUCTURE_GUIDE } from "@/lib/home/structures";
 import { fileToJpegBase64 } from "@/lib/image-resize";
 import { videoToJpegFrames } from "@/lib/video-frames";
 
@@ -80,11 +82,16 @@ const FORMAT_LABEL: Record<Format, string> = {
 const HEAVY: readonly Format[] = ["wave", "on_the_min", "base_strength"];
 const LOAD_KEYS: readonly EquipmentKey[] = ["kettlebell", "dumbbell", "barbell"];
 
-const STYLE_HELP: Record<Style, string> = {
+type Choice = Style | "pick";
+
+const STYLE_HELP: Record<Choice, string> = {
   mix: "Appið velur uppsetningu Metabolic sem passar búnaðinum.",
   reps: "Wave, Base, Density eða Duplus: reps innan tímaramma.",
   timed: "On The Min, Timed Rest-Pause eða Endurance: klukkan stýrir hverju setti.",
+  pick: "Veldu uppsetninguna sjálf/ur. Ýttu á „Hvernig?“ til að sjá hvernig hún virkar.",
 };
+
+const ALL_FORMATS: Format[] = ["wave", "base_strength", "base_burn", "on_the_min", "density", "duplus", "timed", "endurance"];
 
 /** Merking æfingar eins og á æfingablöðum Metabolic (1a, 1b …). */
 function labelsFor(b: WorkoutBlock, bi: number): string[] {
@@ -205,13 +212,21 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
   const [weights, setWeights] = useState<Partial<Record<EquipmentKey, number[]>>>({});
 
   // Ósk um tegund uppsetningar + teljari
-  const [style, setStyle] = useState<Style>("mix");
+  const [choice, setChoice] = useState<Choice>("mix");
+  const [chosen, setChosen] = useState<Format | null>(null);
+  const [guideOpen, setGuideOpen] = useState<Format | null>(null);
+  const [howOpen, setHowOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
 
   const selected = (Object.entries(equipment) as [EquipmentKey, number][]).filter(([, n]) => n > 0);
 
+  const equipmentItems = selected.map(([key, count]) => ({ key, count }));
+  const available = eligibleFormats(equipmentItems, minutes);
+  const pickedFormat = choice === "pick" && chosen && available.includes(chosen) ? chosen : undefined;
+
   function request(): TravelRequest | null {
     if (!level) return null;
+    if (choice === "pick" && !pickedFormat) return null;
     return {
       equipment: selected.map(([key, count]) =>
         weights[key]?.length ? { key, count, weights_kg: weights[key] } : { key, count },
@@ -220,7 +235,8 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
       minutes,
       quiet,
       rest,
-      style,
+      style: choice === "pick" ? "mix" : choice,
+      format: pickedFormat,
     };
   }
 
@@ -506,16 +522,86 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
 
         <section>
           <h2 className="mb-2 text-sm font-semibold">Uppsetning</h2>
-          <Segmented<Style>
-            value={style}
-            onChange={setStyle}
-            options={[
-              { value: "mix", label: "Blanda" },
-              { value: "reps", label: "Endurtekningar" },
-              { value: "timed", label: "Á tíma" },
-            ]}
-          />
-          <p className="mt-1.5 text-xs text-muted-foreground">{STYLE_HELP[style]}</p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                ["mix", "Blanda"],
+                ["reps", "Endurtekningar"],
+                ["timed", "Á tíma"],
+                ["pick", "Velja sjálf/ur"],
+              ] as [Choice, string][]
+            ).map(([v, l]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setChoice(v)}
+                className={`rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
+                  choice === v
+                    ? "border-accent bg-accent/15 text-foreground"
+                    : "border-border text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">{STYLE_HELP[choice]}</p>
+          {choice === "pick" && (
+            <ul className="mt-3 space-y-2">
+              {ALL_FORMATS.map((f) => {
+                const ok = available.includes(f);
+                const why = !formatsFor(minutes).includes(f)
+                  ? `Ekki í boði í ${minutes} mín`
+                  : "Passar ekki þessum búnaði";
+                const guide = STRUCTURE_GUIDE[f];
+                const active = pickedFormat === f;
+                return (
+                  <li
+                    key={f}
+                    className={`rounded-2xl border p-3 transition ${
+                      active ? "border-accent bg-accent/10" : ok ? "border-border" : "border-border opacity-50"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <button
+                        type="button"
+                        disabled={!ok}
+                        onClick={() => setChosen(f)}
+                        className="min-w-0 flex-1 text-left disabled:cursor-not-allowed"
+                      >
+                        <span className="flex items-center gap-2 font-semibold">
+                          <span
+                            className={`inline-block h-4 w-4 shrink-0 rounded-full border ${
+                              active ? "border-accent bg-accent" : "border-border"
+                            }`}
+                          />
+                          {structureName(f, equipmentItems, quiet)}
+                        </span>
+                        <span className="mt-0.5 block pl-6 text-sm text-muted-foreground">
+                          {ok ? guide.tagline : why}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGuideOpen(guideOpen === f ? null : f)}
+                        className="shrink-0 rounded-lg border border-border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                        aria-expanded={guideOpen === f}
+                      >
+                        {guideOpen === f ? "Loka" : "Hvernig?"}
+                      </button>
+                    </div>
+                    {guideOpen === f && (
+                      <ol className="mt-2 list-decimal space-y-1 pl-10 text-sm">
+                        {guide.how.map((h) => (
+                          <li key={h}>{h}</li>
+                        ))}
+                      </ol>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
 
         {!initialLevel && (
@@ -579,6 +665,9 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
           )}
         </section>
 
+        {choice === "pick" && !pickedFormat && (
+          <p className="text-sm text-amber-400/90">Veldu uppsetningu hér að ofan.</p>
+        )}
         {error && <p className="text-sm text-red-400">{error}</p>}
 
         <div className="flex gap-3">
@@ -738,6 +827,23 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
         </span>
       </header>
       {w.description && <p className="-mt-3 text-sm text-muted-foreground">{w.description}</p>}
+      <div className="-mt-2">
+        <button
+          type="button"
+          onClick={() => setHowOpen((o) => !o)}
+          className="text-sm text-accent hover:underline"
+          aria-expanded={howOpen}
+        >
+          {howOpen ? "▾" : "▸"} Hvernig virkar {w.name ?? FORMAT_LABEL[w.format]}?
+        </button>
+        {howOpen && (
+          <ol className="mt-2 list-decimal space-y-1 rounded-xl border border-border bg-muted px-4 py-3 pl-8 text-sm">
+            {STRUCTURE_GUIDE[w.format].how.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ol>
+        )}
+      </div>
       <button
         type="button"
         onClick={() => setTimerOpen(true)}
@@ -858,7 +964,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
             onClick={() => req && run("another", () => anotherTravelWorkout(req, w.format))}
             className="flex-1 rounded-xl border border-border px-4 py-2.5 text-sm hover:border-accent disabled:opacity-50"
           >
-            {busyKey === "another" ? "Augnablik …" : "Fá aðra æfingu"}
+            {busyKey === "another" ? "Augnablik …" : pickedFormat ? "Aðrar æfingar" : "Fá aðra æfingu"}
           </button>
           {canLighter && (
             <button

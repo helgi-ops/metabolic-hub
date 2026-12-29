@@ -308,6 +308,29 @@ export function lightWeightsFormat(_minutes: Minutes, style: Style = "mix"): For
   return style === "timed" ? "timed" : "density";
 }
 
+type OtmVariant = "strength" | "burn" | "power";
+
+function otmVariant(counts: EquipmentCounts, quiet: boolean): OtmVariant {
+  if (hasLoad(counts)) return "strength";
+  if (availableMachines(counts).length > 0) return "burn";
+  return quiet ? "strength" : "power";
+}
+
+function densityPower(counts: EquipmentCounts, quiet: boolean): boolean {
+  return !hasLoad(counts) && !quiet;
+}
+
+/** Heiti uppsetningar með þessum búnaði (t.d. „On The Min Burn“ með þoltæki). */
+export function structureName(format: Format, equipment: readonly EquipmentItem[], quiet: boolean): string {
+  const counts = equipmentCounts(equipment);
+  if (format === "on_the_min") {
+    const v = otmVariant(counts, quiet);
+    return v === "strength" ? "On The Min Strength" : v === "burn" ? "On The Min Burn" : "On The Min Power";
+  }
+  if (format === "density") return densityPower(counts, quiet) ? "Density Power" : "Density Strength";
+  return FORMAT_NAME[format];
+}
+
 /** Á „Lóðin eru of létt“ við? Aðeins í uppsetningum með fáum, þungum reps. */
 export function isHeavyFormat(format: Format): boolean {
   return format === "wave" || format === "on_the_min" || format === "base_strength";
@@ -577,22 +600,23 @@ function buildOnTheMin(
     exercises.push(...got);
     stations.push({ count: got.length });
   };
+  const variant = otmVariant(counts, quiet);
   let name: string;
-  if (hasLoad(counts)) {
+  if (variant === "strength" && hasLoad(counts)) {
     name = "On The Min Strength";
     const reps = level === "MB2" ? "8-10" : "6-8";
     if (four) addSuperset(["power_lower", "power_upper"], "4-6"); // power alltaf fyrst
     addSuperset(["squat", "push_h"], reps);
     addSuperset(["pull_h", "hinge"], reps);
     addSuperset([pick(picker.rng, ["lunge", "push_v"] as Role[]), "core"], reps);
-  } else if (machine) {
+  } else if (variant === "burn" && machine) {
     name = "On The Min Burn";
     const target = machine === "treadmill" ? "45 sek hratt" : OTM_KCAL[level];
     stations.push({ machine, target, count: 0 });
     addSuperset(["squat", "push_h"], "6-8");
     if (four) stations.push({ machine, target, count: 0 });
     addSuperset(["hinge", "pull_h"], "6-8");
-  } else if (!quiet) {
+  } else if (variant === "power") {
     name = "On The Min Power";
     const reps = level === "MB3" ? "3-5" : "6-8";
     addSuperset(["power_upper", "core"], reps);
@@ -631,7 +655,7 @@ function buildDensity(
   rounds: number,
   quiet: boolean,
 ): { blocks: WorkoutBlock[]; name: string } {
-  const power = !hasLoad(counts) && !quiet;
+  const power = densityPower(counts, quiet);
   const two = rounds > 10;
   const perBlock = two ? Math.ceil(rounds / 2) : rounds;
   let layout: Role[][];
