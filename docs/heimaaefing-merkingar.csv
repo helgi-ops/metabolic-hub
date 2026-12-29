@@ -178,7 +178,7 @@ dcc2a33e-4309-4ce0-9981-59d4efa32e80;https://vimeo.com/215563686;Þolæfingar;St
 ;;Án myndbands;KB Deadlift;hinge;MB1 MB2 MB3;1 ketilbjalla EÐA 1 handlóð;"[{""kettlebell"":1},{""dumbbell"":1}]";já;nei;nei;?;Bjallan milli fóta, mjaðmir aftur, bak beint, stattu upp með rassinum.;Nafnið sem MB1-hreinsunin notar.
 ;;Án myndbands;Single Arm Floor Press;push_h;MB1 MB2 MB3;1 handlóð EÐA 1 ketilbjalla;"[{""dumbbell"":1},{""kettlebell"":1}]";já;já;nei;?;Liggjandi, olnbogi snertir gólf, pressaðu beint upp.;
 ;;Án myndbands;Floor Press;push_h;MB2 MB3;2 handlóð EÐA 2 ketilbjöllur;"[{""dumbbell"":2},{""kettlebell"":2}]";já;nei;nei;já;Liggjandi, olnbogar snerta gólf, pressaðu bæði upp.;Tvö lóð: MB2+.
-;;Án myndbands;DB Bench Press;push_h;MB2 MB3;2 handlóð + bekkur;"[{""dumbbell"":2,""bench"":1}]";já;nei;nei;já;;Bekkpressa er ekki í MB1.
+c017877d-6bb3-4b7f-a084-9b13dd553bdd;https://vimeo.com/60745778;Lárétt pressa;DB Bench Press;push_h;MB2 MB3;2 handlóð + bekkur;"[{""dumbbell"":2,""bench"":1}]";já;nei;nei;já;;Bekkpressa er ekki í MB1.
 ;;Án myndbands;Barbell Bench Press;push_h;MB3;stöng + bekkur;"[{""barbell"":1,""bench"":1}]";já;nei;nei;?;;Aðeins með rekka/öryggi. Skoða hvort þetta á heima í heimaæfingu
 ;;Án myndbands;Barbell Squat;squat;MB3;stöng;"[{""barbell"":1}]";já;nei;nei;?;;Þarf rekka til að koma stöng á bak. Skoða hvort þetta á heima í heimaæfingu
 ;;Án myndbands;Barbell Deadlift;hinge;MB3;stöng;"[{""barbell"":1}]";já;nei;nei;?;;Sama heiti og í dagbókinni (EXTRA_CATALOG), svo metin haldast saman

@@ -147,11 +147,19 @@ export async function syncVimeoLibrary(): Promise<{
       .from("exercise_videos")
       .upsert(rows, { onConflict: "vimeo_id" });
     if (error) return { ok: false, error: error.message };
-    // Drop anything no longer in the Metabolic folders.
-    await admin
+    // Drop anything no longer in the Metabolic folders — except videos that
+    // Ferðaæfing exercises link to (added one by one, outside the folders).
+    const { data: linked } = await admin
+      .from("home_exercises")
+      .select("video_id")
+      .not("video_id", "is", null);
+    const keep = new Set((linked ?? []).map((r) => r.video_id as string));
+    const { data: stale } = await admin
       .from("exercise_videos")
-      .delete()
+      .select("id")
       .not("vimeo_id", "in", `(${rows.map((r) => r.vimeo_id).join(",")})`);
+    const drop = (stale ?? []).map((r) => r.id).filter((id) => !keep.has(id));
+    if (drop.length) await admin.from("exercise_videos").delete().in("id", drop);
   }
 
   revalidatePath("/app/videos");
