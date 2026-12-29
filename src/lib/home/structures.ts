@@ -16,9 +16,9 @@ export const STRUCTURE_GUIDE: Record<Format, StructureGuide> = {
     tagline: "Power fyrst, svo styrkur, í bylgjum.",
     how: [
       "Þrísett í 8 mín tímaramma. Fyrsta þrísettið er alltaf power (sprengikraftur).",
-      "Bylgja: 5 reps af hverri æfingu, svo 4, svo 3. Byrjaðu aftur á 5 ef tími er eftir.",
-      "Farðu eins margar umferðir og þú getur og þyngdu ef þú getur.",
-      "2 mín hvíld á milli tímaramma.",
+      "Bylgjan segir reps í hverri umferð, t.d. 10-8-6: 10 reps af hverri æfingu, svo 8, svo 6. Byrjaðu aftur á bylgjunni ef tími er eftir.",
+      "Bylgjurnar eru mismunandi (10-8-6, 8-6-4, 6-4-2, 5-4-3, 4-6-8, 3-2-1). Í lækkandi bylgju þyngirðu þegar reps fækkar; í 4-6-8 léttirðu þegar þeim fjölgar.",
+      "Farðu eins margar umferðir og þú getur. 2 mín hvíld á milli tímaramma.",
     ],
   },
   base_burn: {

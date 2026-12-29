@@ -108,7 +108,7 @@ export const FORMAT_NAME: Record<Format, string> = {
 };
 
 const FORMAT_DESCRIPTION: Record<Format, string> = {
-  wave: "Power fyrst, svo strength. 5-4-3 reps og þyngdin hækkar innan tímarammans.",
+  wave: "Power fyrst, svo strength, í bylgjum innan 8 mín tímaramma. Eins margar umferðir og hægt er.",
   base_burn:
     "Grunnurinn í byrjun hvers hrings, svo 15 reps af hverri æfingu. Eins margir hringir og þú nærð innan tímarammans.",
   base_strength:
@@ -121,6 +121,36 @@ const FORMAT_DESCRIPTION: Record<Format, string> = {
   timed:
     "Vinna í 20 sek og hvíla í 10 sek × 4. Eins margar endurtekningar og þú getur. 90 sek hvíld á milli æfinga.",
   endurance: "Vinna og hvíld jafnlangt: 30, 45 og 60 sek.",
+};
+
+/**
+ * Bylgjur í Wave, úr æfingablöðunum (Wave Power/Strength L1–L3 og afbrigði,
+ * auk samsetninga úr Wave Strength). [power-þrísett, strength 1, strength 2].
+ * Ein er valin af handahófi í hverri æfingu: því fleiri, því betra.
+ */
+export const WAVE_SCHEMES: Record<Level, [string, string, string][]> = {
+  MB1: [
+    ["10-8-6", "10-8-6", "10-8-6"],
+    ["5-4-3", "5-4-3", "5-4-3"],
+    ["4-6-8", "4-6-8", "4-6-8"],
+    ["6-4-2", "6-4-2", "6-4-2"],
+    ["10-8-6", "8-6-4", "8-6-4"],
+  ],
+  MB2: [
+    ["8-6-4", "8-6-4", "6-4-2"],
+    ["5-4-3", "5-4-3", "5-4-3"],
+    ["4-6-8", "4-6-8", "4-6-8"],
+    ["6-4-2", "6-4-2", "6-4-2"],
+    ["8-6-4", "10-8-6", "8-6-4"],
+    ["6-4-2", "3-2-1", "3-2-1"],
+  ],
+  MB3: [
+    ["10-8-6", "10-8-6", "8-6-4"],
+    ["5-4-3", "5-4-3", "5-4-3"],
+    ["3-2-1", "3-2-1", "3-2-1"],
+    ["6-4-2", "6-4-2", "6-4-2"],
+    ["10-8-6", "8-6-4", "6-4-2"],
+  ],
 };
 
 const ENDURANCE_INTERVALS = [30, 45, 60] as const;
@@ -507,8 +537,8 @@ function fillBlock(picker: Picker, roles: readonly Role[], reps: string): Workou
 
 // ------------------------------------------------------------------ tegundirnar
 
-function buildWave(picker: Picker, rng: () => number, trisets: number): WorkoutBlock[] {
-  const reps = "5-4-3";
+function buildWave(picker: Picker, rng: () => number, trisets: number, level: Level): WorkoutBlock[] {
+  const scheme = pick(rng, WAVE_SCHEMES[level]);
   const power: Role[] = ["power_lower", "power_upper", pick(rng, ["power_lower", "power_upper"] as Role[])];
   const layout: Role[][] =
     trisets === 2
@@ -520,11 +550,11 @@ function buildWave(picker: Picker, rng: () => number, trisets: number): WorkoutB
         ];
   return layout.map((roles, i) => ({
     kind: "triset" as const,
-    title: `Þrísett ${i + 1}`,
-    info: "8 mín tímarammi · 5-4-3 reps",
+    title: i === 0 ? "Power-þrísett" : `Strength-þrísett ${i}`,
+    info: `8 mín tímarammi · bylgja ${scheme[i]}`,
     minutes: 8,
     restAfterSec: i < layout.length - 1 ? 120 : 0,
-    exercises: fillBlock(picker, roles, reps),
+    exercises: fillBlock(picker, roles, scheme[i]),
   }));
 }
 
@@ -837,7 +867,7 @@ export function generateTravelWorkout(input: GenerateInput): GeneratedWorkout {
   let blocks: WorkoutBlock[];
   switch (format) {
     case "wave":
-      blocks = buildWave(picker, rng, size);
+      blocks = buildWave(picker, rng, size, input.level);
       break;
     case "base_burn":
     case "base_strength":

@@ -24,6 +24,7 @@ import {
   nextFormat,
   PULL_NOTICE,
   structureName,
+  WAVE_SCHEMES,
   swapExercise,
   workoutExercises,
 } from "../../src/lib/home/generate.ts";
@@ -398,4 +399,18 @@ test("valin uppsetning er notuð þegar hún passar", () => {
         const w = generateTravelWorkout({ equipment: eq, level: "MB2", minutes: m, format: f, quiet: false, exercises: BANK, seed: "p" });
         assert.equal(w.format, f);
       }
+});
+
+test("Wave: bylgjur úr æfingablöðunum, mismunandi milli æfinga", () => {
+  for (const level of LEVELS) {
+    const seen = new Set();
+    for (let i = 0; i < 80; i++) {
+      const w = generateTravelWorkout({ equipment: EQUIPMENT["tvö handlóð"], level, minutes: 35, format: "wave", quiet: false, exercises: BANK, seed: `w${i}` });
+      const reps = w.blocks.map((b) => b.exercises[0]?.reps);
+      assert.ok(WAVE_SCHEMES[level].some((sc) => sc.every((r, k) => r === reps[k])), `${level}: ${reps}`);
+      for (const b of w.blocks) assert.ok(b.exercises.every((e) => e.reps === b.exercises[0].reps));
+      seen.add(reps.join("|"));
+    }
+    assert.equal(seen.size, WAVE_SCHEMES[level].length, `${level}: aðeins ${seen.size} bylgjur`);
+  }
 });

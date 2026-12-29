@@ -214,7 +214,7 @@ Helgi: „kerfið þarf að þekkja tímasettinn, on the min, density, duplus, o
 
 | Uppsetning | Uppbygging (eins og á æfingablöðunum) | 15 mín | 25 mín | 35 mín |
 |---|---|---|---|---|
-| **Wave Power/Strength** | Þrísett í 8 mín tímaramma, 5-4-3 reps, power fyrst, 2 mín hvíld | – | 2 þrísett | 3 þrísett |
+| **Wave Power/Strength** | Þrísett í 8 mín tímaramma, power fyrst, 2 mín hvíld. Bylgjur úr æfingablöðunum eftir stigi (`WAVE_SCHEMES`, 29.12.2026): MB1 10-8-6 / 5-4-3 / 4-6-8 / 6-4-2 / 10-8-6+8-6-4; MB2 8-6-4+6-4-2 / 5-4-3 / 4-6-8 / 6-4-2 / 8-6-4+10-8-6 / 6-4-2+3-2-1; MB3 10-8-6+8-6-4 / 5-4-3 / 3-2-1 / 6-4-2 / 10-8-6→8-6-4→6-4-2. Ein valin af handahófi í hverri æfingu | – | 2 þrísett | 3 þrísett |
 | **Base Burn** | 10 mín tímarammi: cardio-grunnur + 4 × 15 reps, 2 mín hvíld | 1 | 2 | – |
 | **Base Strength** | 10 mín tímarammi: þungur grunnur 3–5 reps + 4 × 15 reps, 2 mín hvíld | 1 | 2 | – |
 | **On The Min** | Ný stöð á hverri mínútu (supersett), afgangurinn hvíld | 3 stöðvar × 4 | 3 × 6 | 4 × 7 (power fyrst) |
