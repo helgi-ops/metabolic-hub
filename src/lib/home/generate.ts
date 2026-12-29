@@ -110,7 +110,9 @@ const FALLBACK: Record<Role, Role[]> = {
 };
 
 const RESTED_ROLES: Record<RestArea, ReadonlySet<Role>> = {
-  legs: new Set<Role>(["power_lower", "squat", "lunge", "hinge"]),
+  // Cardio-æfingar án tækis (hopp, burpees) reyna mest á fætur. Þoltæki eru
+  // ekki valin í gegnum hlutverk og haldast því.
+  legs: new Set<Role>(["power_lower", "squat", "lunge", "hinge", "cardio"]),
   upper: new Set<Role>(["power_upper", "push_h", "push_v", "pull_h", "pull_v"]),
 };
 

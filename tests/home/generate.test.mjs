@@ -112,7 +112,7 @@ const MINUTES = [15, 25, 35];
 const RESTS = [null, "legs", "upper"];
 const SEEDS = ["a", "b", "c"];
 const RESTED = {
-  legs: new Set(["power_lower", "squat", "lunge", "hinge"]),
+  legs: new Set(["power_lower", "squat", "lunge", "hinge", "cardio"]),
   upper: new Set(["power_upper", "push_h", "push_v", "pull_h", "pull_v"]),
 };
 const EXPECTED_TOTAL = {

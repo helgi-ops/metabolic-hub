@@ -21,14 +21,14 @@ Skrifað 28. desember 2026 eftir lestur á kóðanum og gagnagrunninum (`wphmery
 
 ## 2. Ákvarðanir Helga
 
-Sjálfgefna valið gildir þar til Helgi segir annað. Spurðu hann um nr. 1 og 2 áður en þú byrjar á áfanga 2.
+Helgi fól Claude Code ákvarðanirnar 29.12.2026 („Þú gerir það sem er best fyrir Metabolic“). Niðurstaðan er í dálkinum „Ákveðið“.
 
-| # | Spurning | Sjálfgefið |
+| # | Spurning | Ákveðið |
 |---|---|---|
 | 1 | Iðkendur sjá aldrei stöðvaræfingar í appinu (README, RLS á `structures`). Má sýna þeim heimaæfingar? | Já, en úr sérstökum banka. `structures` og `weekly_plans` haldast lokuð. |
-| 2 | MB1 notar ekki handlóð samkvæmt stigakerfinu. Hvað ef MB1-iðkandi á bara handlóð? | Leyfa handlóð í stað ketilbjöllu í einföldum æfingum, t.d. goblet hnébeygju. Engar nýjar flóknar æfingar. |
+| 2 | MB1 notar ekki handlóð samkvæmt stigakerfinu. Hvað ef MB1-iðkandi á bara handlóð? | Já: eitt handlóð í stað ketilbjöllu í einföldum æfingum (goblet hnébeygja, RDL, róður o.s.frv.). Þetta er skráð í merkingunum sem `K1\|D1`. Engar tveggja lóða eða flóknar æfingar í MB1. Í hótelsölum eru nær alltaf handlóð en sjaldan ketilbjöllur, svo án þessa fengju MB1-iðkendur á ferðalagi lítið. |
 | 3 | Gefur heimaæfing stig í „Iðkandi mánaðarins“? | Já, 2 stig eins og tími. `_month_points` telur alla daga í `workout_logs`, svo þetta gerist sjálfkrafa. |
-| 4 | Hverjir fá aðgang? | Fyrst þjálfarar og prófunarhópur, svo allir virkir iðkendur. Sala til annarra bíður. |
+| 4 | Hverjir fá aðgang? | Þjálfarar og admin alltaf. Iðkendur í prófunarhópi: admin kveikir á þeim einum og einum á Stöðin-síðunni, sama mynstur og „Program Builder“ (`can_build_programs`, migration 33). Það kallar á dálk í `profiles` (migration 41) sem fylgir áfanga 2. Síðar: allir virkir iðkendur. Sala til annarra bíður. |
 
 ## 3. Það sem er til og á að endurnýta
 
@@ -238,7 +238,8 @@ Tíminn er með upphitun: 3 mín í 15 mín æfingu, annars 5 mín. Stjörnumerk
 - Án þoltækis: þrjár æfingar í hverjum hring, ein á hvert vinnubil: `cardio`, `cardio`, `core`. Sömu þrjár endurtaka sig í öllum hringjum.
 
 ### Hvíla í dag*
-- Fætur: `power_lower` → `power_upper`, `squat` → `pull_h`, `lunge` → `push_v`, `hinge` → `pull_h`. `cardio` án búnaðar víkur fyrir `core`; þoltæki haldast.
+- Fætur: `power_lower` → `power_upper`, `squat` → `pull_h`, `lunge` → `push_v`, `hinge` → `pull_h`. `cardio` án búnaðar (hopp, burpees) víkur fyrir `core`, líka sem varaleið; þoltæki haldast.
+- Æfingar sem blanda framstigi og power (t.d. „Reverse Lunge Plus Fake Slams“) eru merktar `power_lower`, svo þær víki þegar fætur hvíla.
 - Efri hluti: `power_upper` → `power_lower`, `push_h` → `lunge`, `push_v` → `squat`, `pull_h`/`pull_v` → `hinge`.
 - Ef staðgengillinn er þegar í blokkinni eða tómur er notað `core`.
 
