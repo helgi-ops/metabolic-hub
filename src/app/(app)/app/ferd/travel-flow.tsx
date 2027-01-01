@@ -874,6 +874,11 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
             <li key={t}>{t}</li>
           ))}
         </ul>
+        {w.warmupExercises && w.warmupExercises.length > 0 && (
+          <ul className="mt-2 divide-y divide-border">
+            {w.warmupExercises.map((e) => exerciseRow(e, -1, null))}
+          </ul>
+        )}
       </section>
 
       {w.blocks.map((b, bi) => {

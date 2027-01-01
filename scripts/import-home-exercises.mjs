@@ -28,7 +28,7 @@ const csvPath = path.join(here, "..", "docs", "heimaaefing-merkingar.csv");
 
 const ROLES = new Set([
   "power_lower", "power_upper", "squat", "lunge", "hinge",
-  "push_h", "push_v", "pull_h", "pull_v", "core", "cardio",
+  "push_h", "push_v", "pull_h", "pull_v", "core", "cardio", "glute",
 ]);
 const LEVELS = new Set(["MB1", "MB2", "MB3"]);
 const KEYS = new Set([

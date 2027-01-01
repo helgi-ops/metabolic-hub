@@ -187,12 +187,13 @@ const FALLBACK: Record<Role, Role[]> = {
   push_h: [],
   core: [],
   cardio: [],
+  glute: ["core"],
 };
 
 const RESTED_ROLES: Record<RestArea, ReadonlySet<Role>> = {
   // Cardio-æfingar án tækis (hopp, burpees) reyna mest á fætur. Þoltæki eru
   // ekki valin í gegnum hlutverk og haldast því.
-  legs: new Set<Role>(["power_lower", "squat", "lunge", "hinge", "cardio"]),
+  legs: new Set<Role>(["power_lower", "squat", "lunge", "hinge", "cardio", "glute"]),
   upper: new Set<Role>(["power_upper", "push_h", "push_v", "pull_h", "pull_v"]),
 };
 
@@ -437,9 +438,28 @@ class Picker {
     return rolesInBlock.has(swapped) && swapped !== "core" ? "core" : swapped;
   }
 
+  /** Allt að `n` ónotaðar æfingar í hlutverki, án varaleiða (upphitun). */
+  extra(role: Role, n: number, reps: string): WorkoutExercise[] {
+    if (!this.allowed(role)) return [];
+    const all = (this.pools.get(role) ?? []).filter((e) => !this.used.has(e.id));
+    const fresh = all.filter((e) => !this.recent.has(e.id));
+    const out: WorkoutExercise[] = [];
+    while (out.length < n && all.length > 0) {
+      const from = fresh.length > 0 ? fresh : all;
+      const ex = from[Math.floor(this.rng() * from.length)];
+      all.splice(all.indexOf(ex), 1);
+      if (fresh.includes(ex)) fresh.splice(fresh.indexOf(ex), 1);
+      this.used.add(ex.id);
+      out.push(toWorkoutExercise(ex, role, reps, matchingOption(ex, this.counts) ?? {}));
+    }
+    return out;
+  }
+
   /** Velur æfingu fyrir hlutverk, með varaleiðum. Skilar null ef ekkert passar. */
   pick(requested: Role, rolesInBlock: ReadonlySet<Role>, reps: string, firstRole?: Role): WorkoutExercise | null {
     const target = this.target(requested, rolesInBlock);
+    // Með mini teygju: rassæfing í um helmingi core-sæta.
+    if (!firstRole && target === "core" && (this.counts.mini_band ?? 0) > 0 && this.rng() < 0.5) firstRole = "glute";
     const chain: Role[] = [];
     for (const r of [firstRole, target, ...FALLBACK[target], "core" as Role]) {
       if (r && this.allowed(r) && !chain.includes(r)) chain.push(r);
@@ -551,6 +571,7 @@ const ROLE_NAME_IS: Record<Role, string> = {
   pull_v: "lóðrétt tog",
   core: "kvið",
   cardio: "þol",
+  glute: "rass",
 };
 
 /** Fyllir blokk í röð; sleppir hlutverki sem ekkert passar í og lætur vita. */
@@ -875,13 +896,14 @@ function mainMinutes(blocks: readonly WorkoutBlock[]): number {
   return blocks.reduce((sum, b) => sum + b.minutes + b.restAfterSec / 60, 0);
 }
 
-function warmupText(counts: EquipmentCounts, quiet: boolean, minutes: number): string[] {
+function warmupText(counts: EquipmentCounts, quiet: boolean, minutes: number, glute: boolean): string[] {
   const machine = availableMachines(counts)[0];
   const first = machine
     ? `${minutes - 2} mín rólega á ${MACHINE_NAME_IS[machine]}`
     : quiet
       ? `${minutes - 2} mín: ganga á staðnum, axlahringir og mjaðmahringir`
       : `${minutes - 2} mín: létt skokk á staðnum, axlahringir og mjaðmahringir`;
+  if (glute) return [first, "Rassvirkjun með mini teygju: æfingarnar hér að neðan, 1 umferð"];
   return [first, "2 umferðir af fyrstu æfingunum, létt og 6–8 reps"];
 }
 
@@ -932,6 +954,8 @@ export function generateTravelWorkout(input: GenerateInput): GeneratedWorkout {
 
   const warmupMin = warmupMinutes(input.minutes);
   const mainMin = mainMinutes(blocks);
+  // Mini teygja: 2 rassæfingar í upphitun (ekki þegar fætur hvíla).
+  const warmupExercises = (counts.mini_band ?? 0) > 0 ? picker.extra("glute", 2, "10") : [];
   const all: WorkoutExercise[] = [];
   for (const b of blocks) {
     if (b.base?.kind === "exercise") all.push(b.base.exercise);
@@ -949,7 +973,8 @@ export function generateTravelWorkout(input: GenerateInput): GeneratedWorkout {
     warmupMin,
     mainMin,
     totalMin: warmupMin + mainMin,
-    warmup: warmupText(counts, input.quiet, warmupMin),
+    warmup: warmupText(counts, input.quiet, warmupMin, warmupExercises.length > 0),
+    ...(warmupExercises.length > 0 ? { warmupExercises } : {}),
     blocks,
     notices: finalNotices(picker.notices, picker.pullFallback, all),
     seed: input.seed,
@@ -961,7 +986,7 @@ export const generateHomeWorkout = generateTravelWorkout;
 
 /** Allar æfingar í æfingunni (líka cardio-grunnur úr æfingu). */
 export function workoutExercises(w: GeneratedWorkout): WorkoutExercise[] {
-  const out: WorkoutExercise[] = [];
+  const out: WorkoutExercise[] = [...(w.warmupExercises ?? [])];
   for (const b of w.blocks) {
     if (b.base?.kind === "exercise") out.push(b.base.exercise);
     out.push(...b.exercises);

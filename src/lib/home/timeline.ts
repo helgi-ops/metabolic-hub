@@ -70,7 +70,7 @@ function firstTitle(b: WorkoutBlock | undefined): string | undefined {
 
 export function buildTimeline(w: GeneratedWorkout): Segment[] {
   const segs: Segment[] = [
-    { kind: "warmup", seconds: w.warmupMin * 60, title: "Upphitun", list: w.warmup, next: firstTitle(w.blocks[0]) },
+    { kind: "warmup", seconds: w.warmupMin * 60, title: "Upphitun", list: [...w.warmup, ...(w.warmupExercises ?? []).map((e) => `${e.name}: ${e.reps}${e.perSide ? " á hvora hlið" : ""}`)], next: firstTitle(w.blocks[0]) },
   ];
 
   w.blocks.forEach((b, bi) => {

@@ -67,7 +67,9 @@ export type Role =
   | "pull_h"
   | "pull_v"
   | "core"
-  | "cardio";
+  | "cardio"
+  /** Rassæfingar með mini teygju: upphitun og core-sæti. */
+  | "glute";
 
 /** Einn kostur þarf að passa að fullu, líka fjöldinn. `{}` = enginn búnaður. */
 export type EquipmentOption = Partial<Record<EquipmentKey, number>>;
@@ -169,6 +171,8 @@ export type GeneratedWorkout = {
   mainMin: number;
   totalMin: number;
   warmup: string[];
+  /** Rassvirkjun í upphitun (þegar mini teygja er til). */
+  warmupExercises?: WorkoutExercise[];
   blocks: WorkoutBlock[];
   /** Skilaboð til notandans, t.d. um varaleið í togi. */
   notices: string[];

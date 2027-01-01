@@ -447,3 +447,22 @@ test("mini teygjur: æfingin notar teygjurnar (Point & Train æfingar)", () => {
       assert.ok(banded.length >= 1, `${level} ${seed}: engin mini teygju æfing`);
     }
 });
+
+test("rassæfingar: 2 í upphitun með mini teygju, stundum í core-sæti, aldrei án teygju", () => {
+  let inCore = 0;
+  for (const level of LEVELS)
+    for (const seed of SEEDS) {
+      const w = generateTravelWorkout({ equipment: [{ key: "mini_band", count: 1 }], level, minutes: 25, format: "density", quiet: false, exercises: BANK, seed });
+      assert.equal(w.warmupExercises?.length, 2, `${level} ${seed}: upphitun`);
+      assert.ok(w.warmupExercises.every((e) => e.role === "glute" && BY_ID.get(e.exerciseId).levels.includes(level)));
+      const main = w.blocks.flatMap((b) => b.exercises);
+      assert.ok(!main.some((e) => w.warmupExercises.some((x) => x.exerciseId === e.exerciseId)), "sama æfing í upphitun og aðalhluta");
+      const otm = generateTravelWorkout({ equipment: [{ key: "mini_band", count: 1 }], level, minutes: 35, format: "on_the_min", quiet: false, exercises: BANK, seed });
+      inCore += otm.blocks.flatMap((b) => b.exercises).filter((e) => e.role === "glute").length;
+      const rested = generateTravelWorkout({ equipment: [{ key: "mini_band", count: 1 }], level, minutes: 25, format: "density", quiet: false, rest: "legs", exercises: BANK, seed });
+      assert.ok(!workoutExercises(rested).some((e) => e.role === "glute"), "rassæfing þótt fætur hvíli");
+      const none = generateTravelWorkout({ equipment: [], level, minutes: 25, format: "density", quiet: false, exercises: BANK, seed });
+      assert.ok(!none.warmupExercises && !workoutExercises(none).some((e) => e.role === "glute"), "rassæfing án teygju");
+    }
+  assert.ok(inCore > 0, "engin rassæfing í core-sæti");
+});
