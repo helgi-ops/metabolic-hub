@@ -21,6 +21,7 @@ const EQUIPMENT = {
     { key: "bench", count: 1 },
     { key: "treadmill", count: 1 },
   ],
+  "mini teygjur": [{ key: "mini_band", count: 2 }],
   "róðravél + skíðavél": [
     { key: "rower", count: 1 },
     { key: "ski", count: 1 },
@@ -129,4 +130,24 @@ test("myndgreining: ólæsilegt svar gefur tóman lista", () => {
   for (const t of ["", "Enginn búnaður sést.", "[", "[{]", '{"key":"bench"}', "[]"]) {
     assert.deepEqual(parseDetectedEquipment(t), [], t);
   }
+});
+
+test("myndbönd í teljaranum: ein klippa á línu, næsta æfing í hvíld", () => {
+  let seen = 0;
+  for (const { w, name: label, level, minutes } of workouts()) {
+    const segs = buildTimeline(w);
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.list && s.clips && s.clips.length > 1) assert.equal(s.clips.length, s.list.length, `${label}: ${s.title}`);
+      if (s.kind === "work" && s.clips?.[0]) seen++;
+      if (s.kind === "rest" && s.next && s.nextClip) {
+        const nxt = segs.slice(i + 1).find((x) => x.kind === "work" || x.kind === "cap");
+        assert.ok(nxt?.clips?.includes(s.nextClip), `${label} ${level} ${minutes}: næsta klippa í hvíld passar ekki`);
+      }
+    }
+    const ids = new Set(segs.flatMap((s) => [...(s.clips ?? []), s.nextClip]).filter(Boolean));
+    for (const e of [...(w.warmupExercises ?? []), ...w.blocks.flatMap((b) => b.exercises)])
+      if (e.videoId) assert.ok(ids.has(e.videoId), `${label}: ${e.name} vantar í teljarann`);
+  }
+  assert.ok(seen > 0);
 });

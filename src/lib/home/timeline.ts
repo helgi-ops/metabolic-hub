@@ -20,6 +20,13 @@ export type Segment = {
   rounds?: number;
   /** Næsta vinnulota (sýnd í hvíld). */
   next?: string;
+  /**
+   * Myndbönd (videoId) æfinganna sem eru gerðar: eitt á línu í `list` (null
+   * ef línan er ekki æfing, t.d. þoltæki), annars eitt fyrir `title`.
+   */
+  clips?: (string | null)[];
+  /** Myndband næstu æfingar (sýnt í hvíld). */
+  nextClip?: string | null;
 };
 
 const MACHINE_IS: Record<string, string> = {
@@ -43,6 +50,22 @@ function blockLines(b: WorkoutBlock): string[] {
   return out;
 }
 
+/** Myndbönd í sömu röð og `blockLines`. */
+function blockClips(b: WorkoutBlock): (string | null)[] {
+  const out: (string | null)[] = [];
+  if (b.base?.kind === "machine") out.push(null);
+  if (b.base?.kind === "exercise") out.push(b.base.exercise.videoId ?? null);
+  for (const e of b.exercises) out.push(e.videoId ?? null);
+  return out;
+}
+
+/** Myndband fyrstu æfingar blokkar (sýnt í hvíld á undan henni). */
+function firstClip(b: WorkoutBlock | undefined): string | null {
+  if (!b) return null;
+  if (b.kind === "endurance" && b.machines?.[0]) return null;
+  return blockClips(b).find((c) => c != null) ?? null;
+}
+
 /** On The Min: stöðvarnar sem heiti og línur. */
 export function emomStations(b: WorkoutBlock): { title: string; list: string[]; exercises: WorkoutExercise[] }[] {
   const out: { title: string; list: string[]; exercises: WorkoutExercise[] }[] = [];
@@ -50,11 +73,19 @@ export function emomStations(b: WorkoutBlock): { title: string; list: string[]; 
   for (const st of b.stations ?? []) {
     if (st.machine) {
       const name = MACHINE_IS[st.machine] ?? st.machine;
-      out.push({ title: name, list: [`${name}: ${st.target ?? ""}`.trim()], exercises: [] });
+      out.push({
+        title: name,
+        list: [`${name}: ${st.target ?? ""}`.trim()],
+        exercises: [],
+      });
     } else {
       const ex = b.exercises.slice(i, i + st.count);
       i += st.count;
-      out.push({ title: ex.map((e) => e.name).join(" + "), list: ex.map(line), exercises: ex });
+      out.push({
+        title: ex.map((e) => e.name).join(" + "),
+        list: ex.map(line),
+        exercises: ex,
+      });
     }
   }
   return out;
@@ -70,7 +101,15 @@ function firstTitle(b: WorkoutBlock | undefined): string | undefined {
 
 export function buildTimeline(w: GeneratedWorkout): Segment[] {
   const segs: Segment[] = [
-    { kind: "warmup", seconds: w.warmupMin * 60, title: "Upphitun", list: [...w.warmup, ...(w.warmupExercises ?? []).map((e) => `${e.name}: ${e.reps}${e.perSide ? " á hvora hlið" : ""}`)], next: firstTitle(w.blocks[0]) },
+    {
+      kind: "warmup",
+      seconds: w.warmupMin * 60,
+      title: "Upphitun",
+      list: [...w.warmup, ...(w.warmupExercises ?? []).map(line)],
+      clips: [...w.warmup.map(() => null), ...(w.warmupExercises ?? []).map((e) => e.videoId ?? null)],
+      next: firstTitle(w.blocks[0]),
+      nextClip: firstClip(w.blocks[0]),
+    },
   ];
 
   w.blocks.forEach((b, bi) => {
@@ -82,7 +121,7 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
         for (let r = 0; r < rounds; r++) {
           intervals.forEach((iv, i) => {
             const machine = b.machines?.[r];
-            const title = machine ? MACHINE_IS[machine] ?? machine : b.exercises[i % n]?.name ?? "Vinna";
+            const title = machine ? (MACHINE_IS[machine] ?? machine) : (b.exercises[i % n]?.name ?? "Vinna");
             const nextMachine = i + 1 < intervals.length ? machine : b.machines?.[r + 1];
             const next =
               i + 1 < intervals.length || r + 1 < rounds
@@ -90,8 +129,28 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
                   ? MACHINE_IS[nextMachine]
                   : b.exercises[(i + 1) % n]?.name
                 : undefined;
-            segs.push({ kind: "work", seconds: iv.workSec, title, detail: iv.target, blockTitle: b.title, round: r + 1, rounds });
-            segs.push({ kind: "rest", seconds: iv.restSec, title: "Hvíld", blockTitle: b.title, round: r + 1, rounds, next });
+            const clip = machine ? null : (b.exercises[i % n]?.videoId ?? null);
+            const nextClip = next && !nextMachine ? (b.exercises[(i + 1) % n]?.videoId ?? null) : null;
+            segs.push({
+              kind: "work",
+              seconds: iv.workSec,
+              title,
+              detail: iv.target,
+              blockTitle: b.title,
+              round: r + 1,
+              rounds,
+              clips: [clip],
+            });
+            segs.push({
+              kind: "rest",
+              seconds: iv.restSec,
+              title: "Hvíld",
+              blockTitle: b.title,
+              round: r + 1,
+              rounds,
+              next,
+              nextClip,
+            });
           });
         }
         break;
@@ -108,6 +167,7 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
               title: s.title,
               detail: "Kláraðu settið; afgangur mínútunnar er hvíld",
               list: s.list,
+              clips: s.exercises.length ? s.exercises.map((e) => e.videoId ?? null) : [null],
               blockTitle: `Mínúta ${r * st.length + i + 1}`,
               round: r + 1,
               rounds,
@@ -126,6 +186,7 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
             title: b.title,
             detail: "Kláraðu hringinn; afgangurinn er hvíld",
             list: blockLines(b),
+            clips: blockClips(b),
             blockTitle: b.title,
             round: r + 1,
             rounds,
@@ -146,6 +207,7 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
             blockTitle: b.title,
             round: r + 1,
             rounds: sets,
+            clips: [e?.videoId ?? null],
           });
           segs.push({
             kind: "rest",
@@ -155,6 +217,7 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
             round: r + 1,
             rounds: sets,
             next: r + 1 < sets ? e?.name : firstTitle(w.blocks[bi + 1]),
+            nextClip: r + 1 < sets ? (e?.videoId ?? null) : firstClip(w.blocks[bi + 1]),
           });
         }
         break;
@@ -167,6 +230,7 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
           title: b.title,
           detail: b.info,
           list: blockLines(b),
+          clips: blockClips(b),
           blockTitle: b.title,
         });
     }
@@ -178,6 +242,7 @@ export function buildTimeline(w: GeneratedWorkout): Segment[] {
         title: "Hvíld",
         detail: `${b.restAfterSec >= 60 ? `${b.restAfterSec / 60} mín` : `${b.restAfterSec} sek`} á milli`,
         next: firstTitle(w.blocks[bi + 1]),
+        nextClip: firstClip(w.blocks[bi + 1]),
       });
     }
   });

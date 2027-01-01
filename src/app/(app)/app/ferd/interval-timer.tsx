@@ -6,9 +6,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { totalSeconds, type Segment } from "@/lib/home/timeline";
+import { ExerciseClip } from "./exercise-clip";
 
 type Props = {
   segments: Segment[];
+  /** videoId → slóð myndbands (úr æfingunni). */
+  videos?: Record<string, string>;
   onClose: () => void;
   onFinish: () => void;
 };
@@ -62,7 +65,9 @@ const LABEL: Record<Segment["kind"], string> = {
   block_rest: "Hvíld",
 };
 
-export function IntervalTimer({ segments, onClose, onFinish }: Props) {
+const CLIPS_KEY = "ferd-timer-clips";
+
+export function IntervalTimer({ segments, videos = {}, onClose, onFinish }: Props) {
   const [index, setIndex] = useState(0);
   const [left, setLeft] = useState(segments[0]?.seconds * 1000 || 0);
   const [running, setRunning] = useState(false);
@@ -71,6 +76,17 @@ export function IntervalTimer({ segments, onClose, onFinish }: Props) {
   const [sound, setSound] = useState(true);
   /** Niðurtalning 3-2-1 áður en klukkan fer af stað (eða heldur áfram). */
   const [lead, setLead] = useState<number | null>(null);
+  /** Lína sem notandinn valdi til að sjá myndband af (í þessum hluta). */
+  const [pick, setPick] = useState<{ seg: number; row: number } | null>(null);
+  // Teljarinn opnast aðeins eftir smell (aldrei í server-render), svo localStorage er til.
+  const [showClips, setShowClips] = useState(
+    () => typeof window === "undefined" || localStorage.getItem(CLIPS_KEY) !== "0",
+  );
+  function toggleClips() {
+    const on = !showClips;
+    localStorage.setItem(CLIPS_KEY, on ? "1" : "0");
+    setShowClips(on);
+  }
 
   const indexRef = useRef(0);
   const endRef = useRef(0);
@@ -129,8 +145,7 @@ export function IntervalTimer({ segments, onClose, onFinish }: Props) {
     }
     if (!audioRef.current) {
       const AC =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (AC) audioRef.current = new AC();
     }
     const ctx = audioRef.current;
@@ -283,28 +298,62 @@ export function IntervalTimer({ segments, onClose, onFinish }: Props) {
 
   const next = segments[index + 1];
 
+  // Myndband: í hvíld næsta æfing; annars valin lína (fyrsta með myndbandi).
+  const rowClips = seg?.clips && seg.list && seg.clips.length === seg.list.length ? seg.clips : null;
+  const firstRow = rowClips
+    ? Math.max(
+        0,
+        rowClips.findIndex((c) => c != null && videos[c] != null),
+      )
+    : 0;
+  const row = pick?.seg === index && pick.row != null ? pick.row : firstRow;
+  const resting = seg?.kind === "rest" || seg?.kind === "block_rest";
+  const clipId = !seg ? null : resting ? (seg.nextClip ?? null) : rowClips ? rowClips[row] : (seg.clips?.[0] ?? null);
+  const clipUrl = clipId ? videos[clipId] : undefined;
+  const clipLabel = resting ? `Næst: ${seg?.next ?? ""}` : rowClips ? (seg?.list?.[row] ?? "") : (seg?.title ?? "");
+  const hasAnyClip = segments.some((s) => [...(s.clips ?? []), s.nextClip].some((c) => c != null && videos[c] != null));
+
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background">
       <div className={`flex flex-1 flex-col ${finished ? "bg-accent/15" : seg ? TONE[seg.kind] : ""}`}>
         {/* Efsta lína */}
         <div className="flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),1rem)] pb-2 text-sm">
-          <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-muted-foreground hover:text-foreground">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg px-2 py-1 text-muted-foreground hover:text-foreground"
+          >
             ✕ Loka
           </button>
           <span className="font-mono text-xs text-muted-foreground">
             {mmss(elapsed)} / {mmss(total)}
           </span>
-          <button
-            type="button"
-            onClick={toggleSound}
-            className="rounded-lg px-2 py-1 text-muted-foreground hover:text-foreground"
-            aria-label={sound ? "Slökkva á hljóði" : "Kveikja á hljóði"}
-          >
-            {sound ? "🔊" : "🔇"}
-          </button>
+          <span className="flex items-center gap-1">
+            {hasAnyClip && (
+              <button
+                type="button"
+                onClick={toggleClips}
+                className="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+                aria-label={showClips ? "Fela myndbönd" : "Sýna myndbönd"}
+              >
+                {showClips ? "🎬 Fela" : "🎬 Sýna"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleSound}
+              className="rounded-lg px-2 py-1 text-muted-foreground hover:text-foreground"
+              aria-label={sound ? "Slökkva á hljóði" : "Kveikja á hljóði"}
+            >
+              {sound ? "🔊" : "🔇"}
+            </button>
+          </span>
         </div>
         <div className="mx-4 h-1.5 overflow-hidden rounded-full bg-border">
-          <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.min(100, (elapsed / total) * 100)}%` }} />
+          <div
+            className="h-full bg-accent transition-[width]"
+            style={{ width: `${Math.min(100, (elapsed / total) * 100)}%` }}
+          />
         </div>
 
         {/* Miðja */}
@@ -321,47 +370,82 @@ export function IntervalTimer({ segments, onClose, onFinish }: Props) {
             </button>
           </div>
         ) : seg ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-            <div className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-              {LABEL[seg.kind]}
-              {seg.blockTitle ? ` · ${seg.blockTitle}` : ""}
-              {seg.round && seg.rounds ? ` · hringur ${seg.round}/${seg.rounds}` : ""}
-            </div>
-            <div className="mt-3 text-3xl leading-tight font-bold sm:text-4xl">{seg.title}</div>
-            {seg.detail && <div className="mt-1 text-lg text-muted-foreground">{seg.detail}</div>}
-            {lead != null ? (
-              <div className="my-6">
-                <div className="text-sm text-muted-foreground">Byrjar eftir</div>
-                <div key={lead} className="animate-pulse font-mono text-[9rem] leading-none font-bold text-accent tabular-nums">
-                  {lead}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="flex min-h-full flex-col items-center justify-center px-6 py-3 text-center">
+              <div className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
+                {LABEL[seg.kind]}
+                {seg.blockTitle ? ` · ${seg.blockTitle}` : ""}
+                {seg.round && seg.rounds ? ` · hringur ${seg.round}/${seg.rounds}` : ""}
+              </div>
+              <div className="mt-3 text-3xl leading-tight font-bold sm:text-4xl">{seg.title}</div>
+              {seg.detail && <div className="mt-1 text-lg text-muted-foreground">{seg.detail}</div>}
+              {lead != null ? (
+                <div className="my-6">
+                  <div className="text-sm text-muted-foreground">Byrjar eftir</div>
+                  <div
+                    key={lead}
+                    className="animate-pulse font-mono text-[9rem] leading-none font-bold text-accent tabular-nums"
+                  >
+                    {lead}
+                  </div>
                 </div>
-              </div>
-            ) : running && left > 0 && left <= 3000 && seg.seconds > 3 ? (
-              <div
-                key={Math.ceil(left / 1000)}
-                className="my-6 animate-pulse font-mono text-[9rem] leading-none font-bold text-accent tabular-nums"
-              >
-                {Math.ceil(left / 1000)}
-              </div>
-            ) : (
-              <div className="my-6 font-mono text-[6rem] leading-none font-bold tabular-nums sm:text-[8rem]">
-                {mmss(left)}
-              </div>
-            )}
-            {seg.list && seg.list.length > 0 && (
-              <ul className="w-full max-w-md space-y-1.5 text-left text-base">
-                {seg.list.map((t) => (
-                  <li key={t} className="rounded-lg border border-border bg-background/60 px-3 py-2">
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {(seg.next || next) && (seg.kind === "rest" || seg.kind === "block_rest" || seg.kind === "warmup") && (
-              <div className="mt-4 text-sm text-muted-foreground">
-                Næst: <span className="font-medium text-foreground">{seg.next ?? next?.title}</span>
-              </div>
-            )}
+              ) : running && left > 0 && left <= 3000 && seg.seconds > 3 ? (
+                <div
+                  key={Math.ceil(left / 1000)}
+                  className="my-6 animate-pulse font-mono text-[9rem] leading-none font-bold text-accent tabular-nums"
+                >
+                  {Math.ceil(left / 1000)}
+                </div>
+              ) : (
+                <div
+                  className={`font-mono leading-none font-bold tabular-nums ${
+                    showClips && clipUrl ? "my-3 text-[4.5rem] sm:text-[6rem]" : "my-6 text-[6rem] sm:text-[8rem]"
+                  }`}
+                >
+                  {mmss(left)}
+                </div>
+              )}
+              {showClips && clipUrl && (
+                <div className="mb-3 w-full max-w-md">
+                  {resting && (
+                    <div className="mb-1 text-left text-xs text-muted-foreground">Næst: {seg.next ?? next?.title}</div>
+                  )}
+                  <ExerciseClip url={clipUrl} label={clipLabel} />
+                </div>
+              )}
+              {seg.list && seg.list.length > 0 && (
+                <ul className="w-full max-w-md space-y-1.5 text-left text-base">
+                  {seg.list.map((t, i) => {
+                    const c = rowClips?.[i];
+                    const playable = showClips && c != null && videos[c] != null;
+                    const active = playable && !resting && i === row;
+                    return (
+                      <li key={`${i}-${t}`}>
+                        {playable ? (
+                          <button
+                            type="button"
+                            onClick={() => setPick({ seg: index, row: i })}
+                            className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left ${
+                              active ? "border-accent bg-accent/10" : "border-border bg-background/60"
+                            }`}
+                          >
+                            <span className={`text-xs ${active ? "text-accent" : "text-muted-foreground"}`}>▶</span>
+                            <span>{t}</span>
+                          </button>
+                        ) : (
+                          <div className="rounded-lg border border-border bg-background/60 px-3 py-2">{t}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {(seg.next || next) && (seg.kind === "rest" || seg.kind === "block_rest" || seg.kind === "warmup") && (
+                <div className="mt-4 text-sm text-muted-foreground">
+                  Næst: <span className="font-medium text-foreground">{seg.next ?? next?.title}</span>
+                </div>
+              )}
+            </div>
           </div>
         ) : null}
 
@@ -377,7 +461,11 @@ export function IntervalTimer({ segments, onClose, onFinish }: Props) {
               ⏮ Fyrra
             </button>
             {running || lead != null ? (
-              <button type="button" onClick={pause} className="rounded-xl border border-border bg-background py-4 text-lg font-semibold">
+              <button
+                type="button"
+                onClick={pause}
+                className="rounded-xl border border-border bg-background py-4 text-lg font-semibold"
+              >
                 ❚❚ Hlé
               </button>
             ) : (

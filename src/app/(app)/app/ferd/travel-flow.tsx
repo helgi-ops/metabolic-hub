@@ -995,6 +995,7 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
       {timerOpen && (
         <IntervalTimer
           segments={buildTimeline(w)}
+          videos={result!.videos}
           onClose={() => setTimerOpen(false)}
           onFinish={() => {
             setTimerOpen(false);
