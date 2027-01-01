@@ -9,14 +9,18 @@ import type { DetectedItem } from "@/lib/home/types";
 const SYSTEM = `Þú greinir æfingabúnað á ljósmyndum. Skilaðu AÐEINS JSON-fylki:
 [{"key": "...", "count": 1, "weights_kg": [], "certain": true}]
 
-Leyfilegir lyklar: kettlebell, dumbbell, barbell, resistance_band,
+Leyfilegir lyklar: kettlebell, dumbbell, barbell, resistance_band, mini_band,
 medicine_ball, suspension, valslide, bench, pull_up_bar, chair, cable,
 airbike, rower, bike, ski, treadmill.
 
 Skýringar á lyklum:
 - dumbbell = handlóð (count = fjöldi stakra handlóða; par = 2). Í rekka: teldu þau sem sjást.
 - kettlebell = ketilbjalla. medicine_ball = þyngdarbolti/slam ball/wall ball.
-- suspension = TRX eða Jungle Gym. resistance_band = teygja/teygjuband.
+- suspension = TRX eða Jungle Gym.
+- mini_band = stutt teygja í lokaðri lykkju (mini band, hip band, booty band), oft breið og úr taui,
+  eða þunn gúmmílykkja. Fer um læri eða ökkla. count = fjöldi lykkja.
+- resistance_band = löng teygja: langt band eða stór lykkja (power band) eða túpa með handföngum.
+- Stutt, breið tau-lykkja er ALLTAF mini_band, aldrei resistance_band.
 - bench = æfingabekkur. chair = stóll, sófi eða rúm sem nýtist sem upphækkun.
 - cable = kapalvél/kaplaturn. pull_up_bar = upphífingastöng.
 - airbike = viftuhjól (Assault, Echo). bike = annað þrek-/spinninghjól eða BikeErg.

@@ -32,7 +32,7 @@ const ROLES = new Set([
 ]);
 const LEVELS = new Set(["MB1", "MB2", "MB3"]);
 const KEYS = new Set([
-  "kettlebell", "dumbbell", "barbell", "resistance_band", "medicine_ball", "suspension",
+  "kettlebell", "dumbbell", "barbell", "resistance_band", "mini_band", "medicine_ball", "suspension",
   "valslide", "bench", "pull_up_bar", "chair", "cable", "airbike", "rower", "bike", "ski", "treadmill",
 ]);
 

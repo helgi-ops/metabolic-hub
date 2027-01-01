@@ -48,7 +48,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { key: "bench", label: "Bekkur" },
       { key: "chair", label: "Stóll / rúm" },
-      { key: "resistance_band", label: "Teygja", counted: true },
+      { key: "resistance_band", label: "Teygja (löng)", counted: true },
+      { key: "mini_band", label: "Mini teygja (lykkja)", counted: true },
       { key: "suspension", label: "Jungle Gym / TRX" },
       { key: "pull_up_bar", label: "Upphífingastöng" },
       { key: "valslide", label: "Valslide" },
@@ -1011,13 +1012,17 @@ export function TravelFlow({ initialLevel }: { initialLevel: Level | null }) {
               </button>
             </div>
             <div className="aspect-video w-full overflow-hidden rounded-lg bg-black">
-              <iframe
-                src={video.url}
-                title={video.name}
-                allow="autoplay; fullscreen; picture-in-picture"
-                allowFullScreen
-                className="h-full w-full"
-              />
+              {/\.mp4($|\?)/.test(video.url) ? (
+                <video src={video.url} autoPlay loop muted playsInline controls className="h-full w-full object-contain" />
+              ) : (
+                <iframe
+                  src={video.url}
+                  title={video.name}
+                  allow="autoplay; fullscreen; picture-in-picture"
+                  allowFullScreen
+                  className="h-full w-full"
+                />
+              )}
             </div>
           </div>
         </div>

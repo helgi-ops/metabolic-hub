@@ -349,3 +349,8 @@ fyrir mig til að fara yfir. Ekki snúa þér að viðmótinu strax.
 - T/Y-axlalyftur eru án búnaðar (sést á myndbandinu): fyrsta lárétta togið án búnaðar. „Teygju“-axlapressurnar reyndust handlóðaútgáfur (tvítekningar).
 - Æfingar sem Metabolic á ekki myndband af fengu stutt YouTube-myndbönd (aðallega OPEX Exercise Library), geymd í `exercise_videos` með `vimeo_id = 'youtube:<id>'` og youtube-nocookie embed. Allar 180 hafa myndband.
 - Val: lóðaæfing með hlutlausu heiti (Goblet Squat) gengur framar æfingu án búnaðar þegar lóð eru til. Haldæfingar (Plank 30 sek, Side Plank 20 sek) eru í sekúndum.
+
+### Mini teygjur (1.1.2027)
+- Nýr búnaðarlykill `mini_band` (stutt lykkja, tau eða gúmmí), aðskilinn frá `resistance_band` (löng teygja). Myndgreiningin greinir á milli; prófað á mynd Helga af tveimur tau-teygjum → `mini_band ×2`.
+- 9 æfingar úr Point & Train (Desktop/HIIT University/point-and-train): Mini Band Squat, Side Step Squat, Squat Toe Taps, Hip Bridge, Hip Thrust, Single Leg Bridge (MB2–3), Bridge Leg Drop (MB2–3), Lateral Band Walk, Monster Walk. Íslenskar leiðbeiningar úr i18n.js þar. Klippurnar eru í `public/ferd-video/` og skráðar í `exercise_videos` sem `local:<slóð>`; myndbandsgluggar spila mp4 beint. 189 samþykktar æfingar.
+- Val: í styrktarhlutverkum gengur æfing sem notar myndaðan búnað (ekki bara lóð) framar æfingu án búnaðar. On The Min og Density verða „Strength“ með teygjum/TRX; „Power“ aðeins án búnaðar.

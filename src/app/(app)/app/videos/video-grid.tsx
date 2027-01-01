@@ -179,13 +179,17 @@ export function VideoGrid({
               </button>
             </div>
             <div className="aspect-video w-full overflow-hidden rounded-lg bg-black">
-              <iframe
-                src={active.embed_url}
-                title={active.name}
-                allow="autoplay; fullscreen; picture-in-picture"
-                allowFullScreen
-                className="h-full w-full"
-              />
+              {/\.mp4($|\?)/.test(active.embed_url) ? (
+                <video src={active.embed_url} autoPlay loop muted playsInline controls className="h-full w-full object-contain" />
+              ) : (
+                <iframe
+                  src={active.embed_url}
+                  title={active.name}
+                  allow="autoplay; fullscreen; picture-in-picture"
+                  allowFullScreen
+                  className="h-full w-full"
+                />
+              )}
             </div>
           </div>
         </div>

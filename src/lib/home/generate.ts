@@ -31,6 +31,7 @@ export const EQUIPMENT_KEYS: readonly EquipmentKey[] = [
   "dumbbell",
   "barbell",
   "resistance_band",
+  "mini_band",
   "medicine_ball",
   "suspension",
   "valslide",
@@ -271,6 +272,13 @@ export function availableMachines(counts: EquipmentCounts): CardioMachine[] {
   return CARDIO_MACHINES.filter((m) => (counts[m] ?? 0) > 0);
 }
 
+/** Búnaður sem æfing getur „notað“ (ekki stóll og ekki þoltæki, sem eru sér). */
+function hasGear(counts: EquipmentCounts): boolean {
+  return (Object.keys(counts) as EquipmentKey[]).some(
+    (k) => (counts[k] ?? 0) > 0 && !NEUTRAL_KEYS.includes(k) && !(CARDIO_MACHINES as readonly string[]).includes(k),
+  );
+}
+
 function hasLoad(counts: EquipmentCounts): boolean {
   return LOAD_KEYS.some((k) => (counts[k] ?? 0) > 0);
 }
@@ -343,11 +351,13 @@ type OtmVariant = "strength" | "burn" | "power";
 function otmVariant(counts: EquipmentCounts, quiet: boolean): OtmVariant {
   if (hasLoad(counts)) return "strength";
   if (availableMachines(counts).length > 0) return "burn";
+  // Teygjur, TRX o.fl.: styrkur með búnaðinum. Power aðeins án búnaðar.
+  if (hasGear(counts)) return "strength";
   return quiet ? "strength" : "power";
 }
 
 function densityPower(counts: EquipmentCounts, quiet: boolean): boolean {
-  return !hasLoad(counts) && !quiet;
+  return !hasGear(counts) && !quiet;
 }
 
 /** Heiti uppsetningar með þessum búnaði (t.d. „On The Min Burn“ með þoltæki). */
@@ -444,7 +454,8 @@ class Picker {
       // press frekar en armbeygjur), eins og á æfingablöðum Metabolic.
       // Lóðaæfing skráð með öðrum búnaði fyrst (Goblet Squat: ketilbjalla) gengur
       // samt framar æfingu án búnaðar (Air Squat)…
-      const strength = STRENGTH_ROLES.has(role) && hasLoad(this.counts);
+      // Gildir um allan búnað sem var myndaður: lóð, teygjur, TRX, bekk …
+      const strength = STRENGTH_ROLES.has(role) && hasGear(this.counts);
       // …en aðeins ef heitið passar búnaðinum (ekki „KB …“ með handlóði).
       const usesGear = (e: HomeExercise) => {
         const opt = matchingOption(e, this.counts) ?? {};

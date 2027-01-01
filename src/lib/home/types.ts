@@ -6,6 +6,7 @@ export type EquipmentKey =
   | "dumbbell"
   | "barbell"
   | "resistance_band"
+  | "mini_band"
   | "medicine_ball"
   | "suspension"
   | "valslide"

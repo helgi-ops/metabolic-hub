@@ -39,7 +39,7 @@ const BY_ID = new Map(BANK.map((e) => [e.id, e]));
 // ------------------------------------------------------------------ prófunarbúnaður
 
 const ALL_KEYS = [
-  "kettlebell", "dumbbell", "barbell", "resistance_band", "medicine_ball", "suspension",
+  "kettlebell", "dumbbell", "barbell", "resistance_band", "mini_band", "medicine_ball", "suspension",
   "valslide", "bench", "pull_up_bar", "chair", "cable", "airbike", "rower", "bike", "ski", "treadmill",
 ];
 
@@ -48,6 +48,7 @@ const EQUIPMENT = {
   "ein ketilbjalla": [{ key: "kettlebell", count: 1, weights_kg: [16] }],
   "tvö handlóð": [{ key: "dumbbell", count: 2, weights_kg: [12, 12] }],
   teygja: [{ key: "resistance_band", count: 1 }],
+  "mini teygjur": [{ key: "mini_band", count: 2 }],
   "handlóð + bekkur": [
     { key: "dumbbell", count: 2 },
     { key: "bench", count: 1 },
@@ -434,5 +435,15 @@ test("haldæfingar eru í sekúndum", () => {
     for (const f of ["wave", "base_burn", "density"]) {
       const w = generateTravelWorkout({ equipment: [], level: "MB1", minutes: 25, format: f, quiet: true, exercises: BANK, seed });
       for (const e of workoutExercises(w)) if (e.name === "Plank" || e.name === "Side Plank") assert.match(e.reps, /sek/);
+    }
+});
+
+test("mini teygjur: æfingin notar teygjurnar (Point & Train æfingar)", () => {
+  const eq = [{ key: "mini_band", count: 2 }];
+  for (const level of LEVELS)
+    for (const seed of SEEDS) {
+      const w = generateTravelWorkout({ equipment: eq, level, minutes: 25, format: "wave", quiet: false, exercises: BANK, seed });
+      const banded = workoutExercises(w).filter((e) => e.uses.mini_band);
+      assert.ok(banded.length >= 1, `${level} ${seed}: engin mini teygju æfing`);
     }
 });
